@@ -1,0 +1,92 @@
+@model JobDescriptionListViewModel
+@{
+    ViewData["Title"] = "Job Descriptions";
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title">Job Description Management</h2>
+        <p class="ira-page-subtitle">@Model.Jobs.Count(j => j.IsOpen) open · @Model.Jobs.Count(j => !j.IsOpen) closed role(s).</p>
+    </div>
+    <a class="btn btn-primary" asp-action="Create"><i class="fa-solid fa-plus me-1"></i>New Job Description</a>
+</div>
+
+@if (Model.Jobs.Count == 0)
+{
+    <div class="alert alert-info d-flex align-items-center gap-2"><i class="fa-solid fa-circle-info"></i>No job descriptions yet. Create one to evaluate candidates against it.</div>
+}
+else
+{
+    <div class="row g-3">
+        @foreach (var j in Model.Jobs)
+        {
+            Model.Stats.TryGetValue(j.Id, out var st);
+            var applicants = st?.ApplicantCount ?? 0;
+            var saved = st?.SavedCount ?? 0;
+            var ranked = st?.IsRanked == true;
+            <div class="col-md-6">
+                <div class="card p-3 h-100 ira-card-hover ira-fade-in @(j.IsOpen ? "" : "border-secondary-subtle opacity-75")">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                        <h5 class="mb-0"><i class="fa-solid fa-briefcase text-primary me-1"></i>@j.Title</h5>
+                        <span class="badge @(j.IsOpen ? "bg-success" : "bg-secondary")">@(j.IsOpen ? "Open" : "Closed")</span>
+                    </div>
+                    <div class="text-muted small mb-2">@(j.Department ?? "General") · min @j.MinYearsExperience.ToString("0.#") yrs</div>
+
+                    <!-- Live JD Metrics -->
+                    <div class="d-flex flex-wrap gap-2 mb-2 small">
+                        <span class="badge bg-light text-dark border"><i class="fa-solid fa-user-check text-primary me-1"></i>@applicants Applicant@(applicants == 1 ? "" : "s")</span>
+                        <span class="badge bg-light text-dark border"><i class="fa-regular fa-bookmark text-warning me-1"></i>@saved Saved</span>
+                        @if (ranked)
+                        {
+                            <span class="badge bg-success-subtle text-success-emphasis border">
+                                <i class="fa-solid fa-ranking-star me-1"></i>Ranked: Yes@(st?.TopScore is { } top ? $" (Top {top:0.#})" : "")
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-light text-muted border"><i class="fa-solid fa-ranking-star me-1"></i>Ranked: No</span>
+                        }
+                    </div>
+
+                    <div>
+                        <strong class="small">Required:</strong>
+                        @foreach (var s in j.RequiredSkills)
+                        {
+                            <span class="badge bg-primary me-1 mb-1">@s</span>
+                        }
+                    </div>
+                    <div class="mt-1">
+                        <strong class="small">Preferred:</strong>
+                        @foreach (var s in j.PreferredSkills)
+                        {
+                            <span class="badge bg-secondary me-1 mb-1">@s</span>
+                        }
+                    </div>
+
+                    <div class="mt-auto pt-3 border-top d-flex flex-wrap gap-2 align-items-center">
+                        <a class="btn btn-sm btn-primary" asp-controller="Ranking" asp-action="Index" asp-route-jobId="@j.Id">
+                            <i class="fa-solid fa-ranking-star me-1"></i>Evaluate
+                        </a>
+                        <a class="btn btn-sm btn-outline-secondary" asp-action="Edit" asp-route-id="@j.Id">
+                            <i class="fa-regular fa-pen-to-square me-1"></i>Edit
+                        </a>
+                        <form asp-action="SetStatus" asp-route-id="@j.Id" method="post" class="d-inline">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="isOpen" value="@((!j.IsOpen).ToString().ToLowerInvariant())" />
+                            <button type="submit" class="btn btn-sm @(j.IsOpen ? "btn-outline-warning text-dark" : "btn-outline-success")">
+                                <i class="fa-solid @(j.IsOpen ? "fa-pause" : "fa-play") me-1"></i>@(j.IsOpen ? "Close" : "Reopen")
+                            </button>
+                        </form>
+                        <form asp-action="Delete" asp-route-id="@j.Id" method="post" class="d-inline ms-auto"
+                              onsubmit="return confirm('Delete this job description and its linked evaluations/applications?');">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete JD">
+                                <i class="fa-regular fa-trash-can"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}

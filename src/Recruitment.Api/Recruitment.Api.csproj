@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    API Layer — ASP.NET Core Web API (.NET 9).
+    Backend service layer exposing Auth, Resume, Candidate, JD, Matching,
+    Interview, Ranking and Audit endpoints. Secured with self-issued JWT bearer authentication.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Recruitment.Api</RootNamespace>
+    <AssemblyName>Recruitment.Api</AssemblyName>
+    <UserSecretsId>156689df-78a7-4548-9695-f1f0426a6f2a</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="7.2.0" />
+    <PackageReference Include="Microsoft.ApplicationInsights.AspNetCore" Version="2.22.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Recruitment.Application\Recruitment.Application.csproj" />
+    <ProjectReference Include="..\Recruitment.Infrastructure\Recruitment.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

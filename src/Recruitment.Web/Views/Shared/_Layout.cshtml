@@ -1,0 +1,244 @@
+@using Recruitment.Web.Auth
+@{
+    var isRecruiter = User.IsInRole(WebRoles.Recruiter) || User.IsInRole(WebRoles.Administrator);
+    var isCandidate = User.IsInRole(WebRoles.Candidate) && !isRecruiter;
+    var isAdmin = User.IsInRole(WebRoles.Administrator);
+    var initial = string.IsNullOrWhiteSpace(User.Identity?.Name) ? "?" : User.Identity!.Name!.Substring(0, 1).ToUpperInvariant();
+    var roleLabel = isAdmin ? "Administrator" : isRecruiter ? "Recruiter" : isCandidate ? "Candidate" : null;
+}
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - HireLoom</title>
+    <script>
+        (function () {
+            var t = localStorage.getItem('ira-theme-v2') || 'dark';
+            document.documentElement.setAttribute('data-theme', t);
+            document.documentElement.setAttribute('data-bs-theme', t);
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Titillium+Web:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" />
+</head>
+<body>
+<nav class="navbar ira-topbar">
+    <div class="d-flex align-items-center gap-2">
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <button class="ira-icon-btn ira-sidebar-toggle" type="button" title="Toggle menu" aria-label="Toggle menu">
+                <i class="fa-solid fa-bars"></i>
+            </button>
+        }
+        <a class="navbar-brand mb-0 d-flex align-items-center gap-2 text-decoration-none" asp-controller="Home" asp-action="Index">
+            <span class="ira-brand-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+            <span>Hire<span style="color:var(--ira-accent-text)">Loom</span></span>
+        </a>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <button type="button" class="ira-icon-btn ira-theme-toggle" title="Switch theme" aria-label="Switch theme">
+            <i class="fa-solid fa-moon"></i>
+        </button>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <div class="dropdown">
+                <button class="ira-user-chip dropdown-toggle border-0" type="button" id="userProfileMenuBtn"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <span class="ira-user-avatar">@initial</span>
+                    <span class="d-none d-sm-inline text-start">
+                        <span class="d-block fw-semibold" style="font-size:.86rem">@User.Identity!.Name</span>
+                        @if (roleLabel is not null) { <small class="d-block opacity-75" style="font-size:.69rem">@roleLabel</small> }
+                    </span>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow mt-2" style="min-width:255px;border-radius:14px" aria-labelledby="userProfileMenuBtn">
+                    <li class="px-3 py-2 border-bottom">
+                        <div class="fw-semibold text-truncate">@User.Identity!.Name</div>
+                        @if (roleLabel is not null)
+                        {
+                            <small class="badge mt-1" style="background:var(--ira-accent-soft);color:var(--ira-accent-text)">@roleLabel</small>
+                        }
+                    </li>
+                    @if (isCandidate)
+                    {
+                        <li>
+                            <a class="dropdown-item py-2" asp-controller="Portal" asp-action="Profile">
+                                <i class="fa-solid fa-id-card text-primary me-2" style="width:16px"></i>My Profile
+                            </a>
+                        </li>
+                    }
+                    <li>
+                        <button type="button" class="dropdown-item py-2" data-bs-toggle="modal" data-bs-target="#navChangePasswordModal">
+                            <i class="fa-solid fa-key text-primary me-2" style="width:16px"></i>Change Password
+                        </button>
+                    </li>
+                    @if (isCandidate)
+                    {
+                        <li><hr class="dropdown-divider my-1" /></li>
+                        <li class="px-3 pt-1 pb-0"><small class="text-uppercase text-muted fw-semibold" style="font-size:.66rem;letter-spacing:.05em">Data &amp; Privacy (GDPR)</small></li>
+                        <li>
+                            <a class="dropdown-item py-2" asp-controller="Portal" asp-action="ExportData">
+                                <i class="fa-solid fa-file-export text-secondary me-2" style="width:16px"></i>Download My Data (JSON)
+                            </a>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item py-2 text-danger" data-bs-toggle="modal" data-bs-target="#navDeleteProfileModal">
+                                <i class="fa-solid fa-trash-can me-2" style="width:16px"></i>Delete My Profile &amp; Resumes
+                            </button>
+                        </li>
+                    }
+                    <li><hr class="dropdown-divider my-1" /></li>
+                    <li>
+                        <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="dropdown-item py-2 text-danger">
+                                <i class="fa-solid fa-right-from-bracket me-2" style="width:16px"></i>Log out
+                            </button>
+                        </form>
+                    </li>
+                </ul>
+            </div>
+        }
+        else
+        {
+            <a class="btn btn-sm btn-outline-primary" asp-controller="Account" asp-action="Login">Log in</a>
+            <a class="btn btn-sm btn-primary" asp-controller="Account" asp-action="Register">Get started</a>
+        }
+    </div>
+</nav>
+
+<div class="ira-shell">
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <aside class="ira-sidebar">
+            @if (isRecruiter)
+            {
+                <div class="ira-nav-section">Workspace</div>
+                <a class="ira-nav-link" asp-controller="Home" asp-action="Index"><i class="fa-solid fa-gauge-high"></i>Dashboard</a>
+                <a class="ira-nav-link" asp-controller="Resume" asp-action="Index"><i class="fa-solid fa-file-arrow-up"></i>Resume Upload</a>
+                <a class="ira-nav-link" asp-controller="Resume" asp-action="Library"><i class="fa-solid fa-folder-open"></i>Resume Library</a>
+                <a class="ira-nav-link" asp-controller="Candidate" asp-action="Index"><i class="fa-solid fa-users"></i>Candidates</a>
+                <a class="ira-nav-link" asp-controller="JobDescription" asp-action="Index"><i class="fa-solid fa-briefcase"></i>Job Descriptions</a>
+                <a class="ira-nav-link" asp-controller="Application" asp-action="Index"><i class="fa-solid fa-diagram-project"></i>Applications</a>
+                <a class="ira-nav-link" asp-controller="Ranking" asp-action="Index"><i class="fa-solid fa-ranking-star"></i>Matching &amp; Ranking</a>
+                @if (isAdmin)
+                {
+                    <div class="ira-nav-section">Administration</div>
+                    <a class="ira-nav-link" asp-controller="Home" asp-action="Analytics"><i class="fa-solid fa-chart-line"></i>Audit &amp; Analytics</a>
+                    <a class="ira-nav-link" asp-controller="Admin" asp-action="Trace"><i class="fa-solid fa-timeline"></i>Entity Trace</a>
+                    <a class="ira-nav-link" asp-controller="Admin" asp-action="Users"><i class="fa-solid fa-user-shield"></i>Users &amp; Security</a>
+                    <a class="ira-nav-link" asp-controller="Admin" asp-action="System"><i class="fa-solid fa-heart-pulse"></i>System &amp; AI Health</a>
+                    <a class="ira-nav-link" asp-controller="Admin" asp-action="CreateStaff"><i class="fa-solid fa-user-plus"></i>Create Staff Account</a>
+                }
+            }
+            else if (isCandidate)
+            {
+                <div class="ira-nav-section">My Portal</div>
+                <a class="ira-nav-link" asp-controller="Portal" asp-action="Index"><i class="fa-solid fa-house"></i>Home</a>
+                <a class="ira-nav-link" asp-controller="Portal" asp-action="Profile"><i class="fa-solid fa-id-card"></i>My Profile</a>
+                <a class="ira-nav-link" asp-controller="Resume" asp-action="Index"><i class="fa-solid fa-file-arrow-up"></i>Upload Resume</a>
+                <a class="ira-nav-link" asp-controller="Portal" asp-action="Jobs"><i class="fa-solid fa-magnifying-glass"></i>Browse Jobs</a>
+                <a class="ira-nav-link" asp-controller="Portal" asp-action="Applications"><i class="fa-solid fa-list-check"></i>My Applications</a>
+                <a class="ira-nav-link" asp-controller="Portal" asp-action="Coach"><i class="fa-solid fa-wand-magic-sparkles"></i>AI Career Coach</a>
+            }
+        </aside>
+    }
+    <main class="ira-content">
+        @if (TempData["Message"] is string msg || TempData["Error"] is string err)
+        {
+            <div class="ira-toast-stack" aria-live="polite">
+                @if (TempData["Message"] is string okMsg)
+                {
+                    <div class="ira-toast" data-autohide="true" role="status">
+                        <i class="fa-solid fa-circle-check text-success"></i>
+                        <span class="small fw-medium">@okMsg</span>
+                    </div>
+                }
+                @if (TempData["Error"] is string errMsg)
+                {
+                    <div class="ira-toast is-error" role="alert">
+                        <i class="fa-solid fa-triangle-exclamation text-danger"></i>
+                        <span class="small fw-medium">@errMsg</span>
+                        <button type="button" class="btn-close ms-auto" style="font-size:.65rem" onclick="this.parentElement.remove()" aria-label="Dismiss"></button>
+                    </div>
+                }
+            </div>
+        }
+        @RenderBody()
+        <footer class="text-center text-muted py-4 mt-5 border-top small">
+            HireLoom · .NET 9 · Semantic Kernel · Clean Architecture · Groq LLM
+        </footer>
+    </main>
+</div>
+
+@if (User.Identity?.IsAuthenticated == true)
+{
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+    <!-- Change Password Modal (all roles) -->
+    <div class="modal fade" id="navChangePasswordModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="border-radius:20px">
+                <form asp-controller="Account" asp-action="ChangePassword" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl" value="@returnUrl" />
+                    <div class="modal-header">
+                        <h5 class="modal-title"><i class="fa-solid fa-key me-2" style="color:var(--ira-accent-text)"></i>Change Password</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Current password</label>
+                            <input name="currentPassword" type="password" class="form-control" required autocomplete="current-password" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">New password</label>
+                            <input name="newPassword" type="password" minlength="6" class="form-control" required autocomplete="new-password" placeholder="Minimum 6 characters" />
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small fw-semibold">Confirm new password</label>
+                            <input name="confirmPassword" type="password" minlength="6" class="form-control" required autocomplete="new-password" />
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-check me-1"></i>Update Password</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    @if (isCandidate)
+    {
+        <!-- GDPR Delete Profile Confirmation Modal (candidates) -->
+        <div class="modal fade" id="navDeleteProfileModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content" style="border-radius:20px">
+                    <div class="modal-header">
+                        <h5 class="modal-title text-danger"><i class="fa-solid fa-triangle-exclamation me-2"></i>Delete Profile &amp; Resumes?</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body small">
+                        This will permanently remove your parsed profile, all uploaded resume versions, submitted applications, saved jobs, and AI search embeddings. Your login account stays active so you can start fresh anytime.
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <form asp-controller="Portal" asp-action="DeleteProfile" method="post" class="m-0">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-danger btn-sm">Yes, Permanently Delete</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="~/js/site.js"></script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

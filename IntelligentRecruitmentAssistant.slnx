@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Recruitment.Api/Recruitment.Api.csproj" />
+    <Project Path="src/Recruitment.Application/Recruitment.Application.csproj" />
+    <Project Path="src/Recruitment.Domain/Recruitment.Domain.csproj" />
+    <Project Path="src/Recruitment.Infrastructure/Recruitment.Infrastructure.csproj" />
+    <Project Path="src/Recruitment.Web/Recruitment.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Recruitment.IntegrationTests/Recruitment.IntegrationTests.csproj" />
+    <Project Path="tests/Recruitment.UnitTests/Recruitment.UnitTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,356 @@
+@model AdminUsersViewModel
+@using Recruitment.Application.DTOs
+@using Recruitment.Web.Auth
+@{
+    ViewData["Title"] = "Users & Security";
+    var totalUsers = Model.AllUsers.Count;
+    var staffCount = Model.AllUsers.Count(u => u.Roles.Any(r => r == WebRoles.Recruiter || r == WebRoles.Administrator));
+    var candidateCount = Model.AllUsers.Count(u => u.Roles.Contains(WebRoles.Candidate));
+    var disabledCount = Model.AllUsers.Count(u => u.IsDisabled);
+    var totalFailedLogins = Model.AllUsers.Sum(u => u.FailedLoginCount);
+    var currentUsername = User.Identity?.Name ?? "";
+
+    string TabClass(string tab) => string.Equals(Model.ActiveTab, tab, StringComparison.OrdinalIgnoreCase)
+        ? "nav-link active fw-semibold"
+        : "nav-link";
+
+    string RoleBadge(string role) => role switch
+    {
+        WebRoles.Administrator => "bg-danger",
+        WebRoles.Recruiter => "bg-primary",
+        _ => "bg-info text-dark"
+    };
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title"><i class="fa-solid fa-user-shield text-primary me-2"></i>Users, Roles &amp; Security</h2>
+        <p class="ira-page-subtitle">Manage staff and candidate accounts, adjust roles, reset passwords, disable access, and monitor security &amp; GDPR events.</p>
+    </div>
+    <a class="btn btn-primary" asp-action="CreateStaff">
+        <i class="fa-solid fa-user-plus me-1"></i>Create Staff Account
+    </a>
+</div>
+
+<!-- KPI Strip -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card">
+            <div class="ira-stat-value">@totalUsers</div>
+            <div class="ira-stat-label">Total Accounts</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card">
+            <div class="ira-stat-value text-primary">@staffCount</div>
+            <div class="ira-stat-label">Staff</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card">
+            <div class="ira-stat-value text-info">@candidateCount</div>
+            <div class="ira-stat-label">Candidates</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card">
+            <div class="ira-stat-value text-secondary">@disabledCount</div>
+            <div class="ira-stat-label">Disabled</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card">
+            <div class="ira-stat-value @(totalFailedLogins > 0 ? "text-danger" : "text-success")">@totalFailedLogins</div>
+            <div class="ira-stat-label">Failed Logins</div>
+        </div>
+    </div>
+</div>
+
+<!-- Search & Tabs -->
+<div class="card p-3 mb-3">
+    <form method="get" asp-action="Users" class="row g-2 align-items-center">
+        <input type="hidden" name="tab" value="@Model.ActiveTab" />
+        <div class="col-md-6 col-lg-5">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text bg-white"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
+                <input name="search" value="@Model.Search" class="form-control" placeholder="Search by username, name, or email…" />
+            </div>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-sm btn-primary">Search</button>
+            @if (!string.IsNullOrWhiteSpace(Model.Search))
+            {
+                <a class="btn btn-sm btn-outline-secondary ms-1" asp-action="Users" asp-route-tab="@Model.ActiveTab">Clear</a>
+            }
+        </div>
+    </form>
+
+    <ul class="nav nav-tabs mt-3 border-bottom-0">
+        <li class="nav-item"><a class="@TabClass("all")" asp-action="Users" asp-route-tab="all" asp-route-search="@Model.Search">All (@totalUsers)</a></li>
+        <li class="nav-item"><a class="@TabClass("staff")" asp-action="Users" asp-route-tab="staff" asp-route-search="@Model.Search">Staff (@staffCount)</a></li>
+        <li class="nav-item"><a class="@TabClass("candidates")" asp-action="Users" asp-route-tab="candidates" asp-route-search="@Model.Search">Candidates (@candidateCount)</a></li>
+        <li class="nav-item"><a class="@TabClass("disabled")" asp-action="Users" asp-route-tab="disabled" asp-route-search="@Model.Search">Disabled (@disabledCount)</a></li>
+    </ul>
+</div>
+
+<!-- User Directory Table -->
+<div class="card overflow-hidden mb-4 ira-fade-in">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th class="ps-3">User</th>
+                    <th>Roles</th>
+                    <th>Status</th>
+                    <th>Linked Profile</th>
+                    <th>Last Login</th>
+                    <th>Security</th>
+                    <th class="text-end pe-3">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Users.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">No accounts match this filter.</td></tr>
+                }
+                else
+                {
+                    @foreach (var u in Model.Users)
+                    {
+                        var isSelf = string.Equals(u.Username, currentUsername, StringComparison.OrdinalIgnoreCase);
+                        <tr>
+                            <td class="ps-3">
+                                <div class="fw-semibold">
+                                    @u.DisplayName
+                                    @if (isSelf) { <span class="badge bg-light text-dark border ms-1" style="font-size:.62rem">You</span> }
+                                </div>
+                                <div class="small text-muted">@@@u.Username@(string.IsNullOrWhiteSpace(u.Email) ? "" : $" · {u.Email}")</div>
+                                <div class="text-muted" style="font-size:.68rem">Joined @u.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy")</div>
+                            </td>
+                            <td>
+                                @foreach (var r in u.Roles)
+                                {
+                                    <span class="badge @RoleBadge(r) me-1">@(r == WebRoles.Administrator ? "Admin" : r)</span>
+                                }
+                            </td>
+                            <td>
+                                @if (u.IsDisabled)
+                                {
+                                    <span class="badge bg-secondary"><i class="fa-solid fa-ban me-1"></i>Disabled</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-success-subtle text-success-emphasis border">Active</span>
+                                }
+                            </td>
+                            <td class="small">
+                                @if (u.CandidateId is { } cid)
+                                {
+                                    <a asp-controller="Admin" asp-action="Trace" asp-route-entityType="Candidate" asp-route-entityId="@cid" class="text-decoration-none">
+                                        <i class="fa-regular fa-id-card me-1"></i>@(u.CandidateName ?? "View Profile")
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td class="small text-muted text-nowrap">
+                                @(u.LastLoginUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Never")
+                            </td>
+                            <td>
+                                @if (u.FailedLoginCount >= 2)
+                                {
+                                    <span class="badge bg-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i>@u.FailedLoginCount failed</span>
+                                }
+                                else if (u.FailedLoginCount == 1)
+                                {
+                                    <span class="badge bg-warning text-dark">1 failed</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">OK</span>
+                                }
+                            </td>
+                            <td class="text-end pe-3 text-nowrap">
+                                <button type="button" class="btn btn-sm btn-outline-primary edit-roles-btn"
+                                        data-username="@u.Username"
+                                        data-roles="@string.Join(",", u.Roles)"
+                                        data-is-self="@isSelf.ToString().ToLowerInvariant()"
+                                        title="Edit roles">
+                                    <i class="fa-solid fa-user-tag"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary reset-pw-btn"
+                                        data-username="@u.Username"
+                                        title="Reset password">
+                                    <i class="fa-solid fa-key"></i>
+                                </button>
+                                <form asp-action="SetStatus" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="username" value="@u.Username" />
+                                    <input type="hidden" name="isDisabled" value="@((!u.IsDisabled).ToString().ToLowerInvariant())" />
+                                    <input type="hidden" name="search" value="@Model.Search" />
+                                    <input type="hidden" name="tab" value="@Model.ActiveTab" />
+                                    <button type="submit"
+                                            class="btn btn-sm @(u.IsDisabled ? "btn-outline-success" : "btn-outline-warning text-dark")"
+                                            disabled="@(isSelf && !u.IsDisabled)"
+                                            title="@(u.IsDisabled ? "Re-enable account" : "Disable account")">
+                                        <i class="fa-solid @(u.IsDisabled ? "fa-check" : "fa-ban")"></i>
+                                    </button>
+                                </form>
+                                <a class="btn btn-sm btn-outline-info text-dark"
+                                   asp-action="Trace" asp-route-actor="@u.Username"
+                                   title="Trace user activity">
+                                    <i class="fa-solid fa-timeline"></i>
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Security & GDPR Compliance Panel -->
+<div class="card p-3 ira-fade-in">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="mb-0"><i class="fa-solid fa-shield-halved text-danger me-2"></i>Security &amp; GDPR Compliance Events</h5>
+        <a class="btn btn-sm btn-outline-secondary" asp-controller="Home" asp-action="Analytics" asp-route-tab="errors">Open Errors Queue</a>
+    </div>
+    @if (Model.SecurityEvents.Count == 0)
+    {
+        <div class="small text-muted">No security or GDPR events recorded yet.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Time (UTC)</th>
+                        <th>Actor</th>
+                        <th>Event</th>
+                        <th>Target</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ev in Model.SecurityEvents)
+                    {
+                        <tr>
+                            <td class="small text-nowrap">@ev.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td class="small">
+                                <a asp-action="Trace" asp-route-actor="@ev.Actor" class="text-decoration-none fw-semibold">@ev.Actor</a>
+                            </td>
+                            <td><span class="badge @AuditActionClassifier.BadgeClass(ev.Action)">@ev.Action</span></td>
+                            <td class="small text-muted">@ev.EntityType@(string.IsNullOrWhiteSpace(ev.EntityId) ? "" : $" · {ev.EntityId}")</td>
+                            <td class="small text-muted">@ev.Details</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<!-- Edit Roles Modal -->
+<div class="modal fade" id="rolesModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form asp-action="UpdateRoles" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="username" id="rolesUsername" />
+                <input type="hidden" name="search" value="@Model.Search" />
+                <input type="hidden" name="tab" value="@Model.ActiveTab" />
+                <div class="modal-header">
+                    <h5 class="modal-title">Edit Roles for <span id="rolesUserLabel" class="text-primary"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input role-cb" type="checkbox" name="roles" value="@WebRoles.Candidate" id="roleCand" />
+                        <label class="form-check-label" for="roleCand">Candidate</label>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input role-cb" type="checkbox" name="roles" value="@WebRoles.Recruiter" id="roleRec" />
+                        <label class="form-check-label" for="roleRec">Recruiter</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input role-cb" type="checkbox" name="roles" value="@WebRoles.Administrator" id="roleAdmin" />
+                        <label class="form-check-label" for="roleAdmin">Administrator</label>
+                    </div>
+                    <div id="selfAdminNote" class="small text-muted mt-2 d-none">
+                        <i class="fa-solid fa-lock me-1"></i>You cannot remove your own Administrator role.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Roles</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Reset Password Modal -->
+<div class="modal fade" id="resetPwModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form asp-action="ResetPassword" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="username" id="resetUsername" />
+                <input type="hidden" name="search" value="@Model.Search" />
+                <input type="hidden" name="tab" value="@Model.ActiveTab" />
+                <div class="modal-header">
+                    <h5 class="modal-title">Reset Password for <span id="resetUserLabel" class="text-primary"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label">New Temporary Password</label>
+                    <input type="password" name="newPassword" class="form-control" minlength="6" required placeholder="Minimum 6 characters" />
+                    <div class="form-text">The temporary password is hashed immediately and never logged in the audit trail.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning text-dark">Reset Password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    const rolesModal = new bootstrap.Modal(document.getElementById('rolesModal'));
+    const resetModal = new bootstrap.Modal(document.getElementById('resetPwModal'));
+
+    document.querySelectorAll('.edit-roles-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const username = btn.dataset.username;
+            const roles = (btn.dataset.roles || '').split(',').filter(Boolean);
+            const isSelf = btn.dataset.isSelf === 'true';
+
+            document.getElementById('rolesUsername').value = username;
+            document.getElementById('rolesUserLabel').textContent = username;
+            document.getElementById('roleCand').checked = roles.includes('Candidate');
+            document.getElementById('roleRec').checked = roles.includes('Recruiter');
+            const adminCb = document.getElementById('roleAdmin');
+            adminCb.checked = roles.includes('RecruitmentAdministrator');
+            document.getElementById('selfAdminNote').classList.toggle('d-none', !isSelf);
+            rolesModal.show();
+        });
+    });
+
+    document.querySelectorAll('.reset-pw-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const username = btn.dataset.username;
+            document.getElementById('resetUsername').value = username;
+            document.getElementById('resetUserLabel').textContent = username;
+            resetModal.show();
+        });
+    });
+})();
+</script>
+}

@@ -1,0 +1,242 @@
+@model RankingViewModel
+@{
+    ViewData["Title"] = "Ranking Dashboard";
+    string ScoreColor(double s) => s >= 85 ? "#107C10" : s >= 70 ? "#0078D4" : s >= 50 ? "#FFB900" : "#D13438";
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title">Candidate Ranking &amp; Job Matching</h2>
+        <p class="ira-page-subtitle">Saved rankings auto-load when you pick a job. Re-run AI evaluation, shortlist top candidates, or export CSV.</p>
+    </div>
+</div>
+
+<div class="card p-4 mb-4 ira-fade-in">
+    <form asp-action="Evaluate" method="post" class="row g-3 align-items-end" data-ira-spinner id="evalForm">
+        @Html.AntiForgeryToken()
+        <div class="col-md-5">
+            <label class="form-label">Job Description</label>
+            <select name="jobId" id="rankJobSelect" class="form-select" required>
+                <option value="">— Select a role —</option>
+                @foreach (var j in Model.Jobs)
+                {
+                    <option value="@j.Id" selected="@(Model.SelectedJobId == j.Id)">@j.Title@(j.IsOpen ? "" : " (Closed)")</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Interview kits</label>
+            <input name="shortlistSize" type="number" value="5" min="0" class="form-control" />
+        </div>
+        <div class="col-md-2">
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" id="appliedOnlyToggle" name="appliedOnly" value="true" checked="@Model.AppliedOnly" />
+                <label class="form-check-label small" for="appliedOnlyToggle">Applied only</label>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <button type="submit" class="btn btn-primary w-100" data-loading-text="Evaluating…"><i class="fa-solid fa-bolt me-1"></i>Run AI Evaluation</button>
+        </div>
+    </form>
+    <small class="text-muted mt-2 d-block">
+        Selecting a role automatically loads its saved ranking from SQLite without re-running Groq.
+    </small>
+</div>
+
+@if (Model.Result is { } result)
+{
+    if (Model.LoadedFromSaved)
+    {
+        <div class="alert alert-info d-flex align-items-center justify-content-between py-2">
+            <span><i class="fa-solid fa-database me-1"></i>Loaded saved ranking from SQLite. Click <strong>Run AI Evaluation</strong> to refresh with live AI.</span>
+        </div>
+    }
+    else if (result.UsedAiFallback)
+    {
+        <div class="alert alert-warning d-flex align-items-center gap-2">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            @if (result.FallbackAgents.Count > 0)
+            {
+                <span>Fallback was used by: <strong>@string.Join(", ", result.FallbackAgents)</strong>.</span>
+            }
+            else
+            {
+                <span>No LLM provider is configured — results were produced by the deterministic fallback engine.</span>
+            }
+        </div>
+    }
+
+    <div class="card p-3 mb-4 ira-fade-in">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h4 class="mb-0">Shortlist for &ldquo;@result.Ranking.JobTitle&rdquo;
+                @if (result.Ranking.ReviewerApproved)
+                {
+                    <span class="badge bg-success ms-1"><i class="fa-solid fa-check me-1"></i>Reviewer Approved</span>
+                }
+                else
+                {
+                    <span class="badge bg-warning text-dark ms-1"><i class="fa-solid fa-flag me-1"></i>Reviewer Flagged</span>
+                }
+            </h4>
+            @if (Model.SelectedJobId is { } activeJobId && result.Ranking.Candidates.Count > 0)
+            {
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <form asp-action="ShortlistTop" method="post" class="d-flex align-items-center gap-1">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="jobId" value="@activeJobId" />
+                        <select name="topN" class="form-select form-select-sm" style="width:90px">
+                            <option value="1">Top 1</option>
+                            <option value="3" selected>Top 3</option>
+                            <option value="5">Top 5</option>
+                            <option value="10">Top 10</option>
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-success">
+                            <i class="fa-solid fa-user-plus me-1"></i>Move to Shortlisted
+                        </button>
+                    </form>
+                    <a class="btn btn-sm btn-outline-secondary" asp-action="ExportCsv" asp-route-jobId="@activeJobId">
+                        <i class="fa-solid fa-file-csv me-1"></i>Export CSV
+                    </a>
+                </div>
+            }
+        </div>
+
+        @if (result.Ranking.Candidates.Count == 0)
+        {
+            <div class="text-muted small py-2">No candidates matched the evaluation criteria@(Model.AppliedOnly ? " (no candidates have applied to this job yet)" : "").</div>
+        }
+        else
+        {
+            <div class="row g-3">
+                @foreach (var c in result.Ranking.Candidates.OrderBy(c => c.Rank))
+                {
+                    <div class="col-md-6 col-xl-4">
+                        <div class="card p-3 h-100 ira-card-hover">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <span class="badge bg-light text-dark border me-1">#@c.Rank</span>
+                                    <span class="fw-semibold">@c.CandidateName</span>
+                                </div>
+                                <span class="score-pill" style="background:@ScoreColor(c.Score)">@c.Score.ToString("0.#")</span>
+                            </div>
+                            <div class="mt-2">
+                                <span class="badge bg-primary-subtle text-primary-emphasis border">@c.Recommendation</span>
+                            </div>
+                            <p class="small text-muted mt-2 mb-0">@c.Justification</p>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    @if (result.Evaluations.Count > 0)
+    {
+        <h4 class="mb-3">Candidate Analysis &amp; Skill Match</h4>
+        <div class="row g-3 mb-4">
+            @foreach (var e in result.Evaluations.OrderByDescending(x => x.FitScore))
+            {
+                <div class="col-lg-6">
+                    <div class="card p-3 h-100 ira-fade-in">
+                        <div class="d-flex gap-3 align-items-center">
+                            <div class="ira-gauge" style="--pct:@e.FitScore.ToString("0"); --gauge-color:@ScoreColor(e.FitScore)">
+                                <span class="ira-gauge-value">@e.FitScore.ToString("0")%</span>
+                            </div>
+                            <div>
+                                <h5 class="mb-0">@e.CandidateName</h5>
+                                <div class="text-muted small">@e.Summary</div>
+                            </div>
+                        </div>
+                        <p class="small mt-2 mb-2">@e.Reasoning</p>
+                        <div class="mb-1">
+                            <strong class="small">Matched skills:</strong><br />
+                            @foreach (var s in e.MatchedSkills)
+                            {
+                                <span class="badge bg-success me-1 mb-1">@s</span>
+                            }
+                            @if (e.MatchedSkills.Count == 0)
+                            {
+                                <span class="text-muted small">None</span>
+                            }
+                        </div>
+                        <div class="mb-1">
+                            <strong class="small">Skill gaps:</strong><br />
+                            @foreach (var g in e.SkillGaps)
+                            {
+                                <span class="badge @(g.Required ? "bg-danger" : "bg-secondary") me-1 mb-1" title="Severity @g.Severity.ToString("0.0")">@g.SkillName</span>
+                            }
+                            @if (e.SkillGaps.Count == 0)
+                            {
+                                <span class="text-muted small">None identified</span>
+                            }
+                        </div>
+                        @if (e.Citations.Count > 0)
+                        {
+                            <details class="mt-2">
+                                <summary class="small text-muted">RAG citations (@e.Citations.Count)</summary>
+                                <ul class="small mb-0 mt-1">
+                                    @foreach (var cit in e.Citations)
+                                    {
+                                        <li>[@cit.SourceName · @cit.Score.ToString("0.00")] @cit.Snippet</li>
+                                    }
+                                </ul>
+                            </details>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @if (result.InterviewKits.Count > 0)
+    {
+        <h4 class="mb-3">Interview Preparation</h4>
+        <div class="accordion mb-4 ira-fade-in" id="interviewAccordion">
+            @{ var idx = 0; }
+            @foreach (var kit in result.InterviewKits)
+            {
+                idx++;
+                var candidate = result.Ranking.Candidates.FirstOrDefault(c => c.CandidateId == kit.CandidateId);
+                <div class="accordion-item">
+                    <h2 class="accordion-header">
+                        <button class="accordion-button @(idx > 1 ? "collapsed" : "")" type="button" data-bs-toggle="collapse" data-bs-target="#kit@(idx)">
+                            <i class="fa-solid fa-comments text-primary me-2"></i>@(candidate?.CandidateName ?? kit.CandidateId.ToString()) — @kit.Questions.Count question(s)
+                        </button>
+                    </h2>
+                    <div id="kit@(idx)" class="accordion-collapse collapse @(idx == 1 ? "show" : "")" data-bs-parent="#interviewAccordion">
+                        <div class="accordion-body">
+                            <ul class="mb-0">
+                                @foreach (var q in kit.Questions)
+                                {
+                                    <li class="mb-2">
+                                        <span class="badge bg-info text-dark">@q.Type</span>
+                                        <span class="badge bg-light text-dark border">@q.Difficulty</span>
+                                        @q.Text
+                                        @if (!string.IsNullOrWhiteSpace(q.EvaluationCriteria))
+                                        {
+                                            <div class="text-muted small">Evaluation: @q.EvaluationCriteria</div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+
+@section Scripts {
+<script>
+(() => {
+    const sel = document.getElementById('rankJobSelect');
+    if (!sel) return;
+    sel.addEventListener('change', () => {
+        if (sel.value) {
+            window.location.href = `/Ranking?jobId=${encodeURIComponent(sel.value)}`;
+        }
+    });
+})();
+</script>
+}

@@ -1,0 +1,50 @@
+@model Recruitment.Web.Models.CreateStaffAccountViewModel
+@{
+    ViewData["Title"] = "Create Staff Account";
+}
+
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h4 class="card-title mb-1">Create a staff account</h4>
+                <p class="text-muted small">Administrator-only. Grants Recruiter and/or Administrator access.</p>
+                <form asp-controller="Admin" asp-action="CreateStaff" method="post">
+                    <div asp-validation-summary="All" class="text-danger small mb-2"></div>
+                    <div class="mb-3">
+                        <label asp-for="DisplayName" class="form-label"></label>
+                        <input asp-for="DisplayName" class="form-control" autofocus />
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="Username" class="form-label"></label>
+                        <input asp-for="Username" class="form-control" />
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="Email" class="form-label"></label>
+                        <input asp-for="Email" class="form-control" />
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="Password" class="form-label"></label>
+                        <input asp-for="Password" class="form-control" />
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="ConfirmPassword" class="form-label"></label>
+                        <input asp-for="ConfirmPassword" class="form-control" />
+                    </div>
+                    <fieldset class="mb-3">
+                        <legend class="col-form-label pt-0">Roles</legend>
+                        <div class="form-check">
+                            <input asp-for="IsRecruiter" class="form-check-input" />
+                            <label asp-for="IsRecruiter" class="form-check-label"></label>
+                        </div>
+                        <div class="form-check">
+                            <input asp-for="IsAdministrator" class="form-check-input" />
+                            <label asp-for="IsAdministrator" class="form-check-label"></label>
+                        </div>
+                    </fieldset>
+                    <button type="submit" class="btn btn-primary w-100">Create account</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,112 @@
+@model Recruitment.Web.Models.RegisterViewModel
+@{
+    ViewData["Title"] = "Register";
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Create Account - HireLoom</title>
+    <script>
+        (function () {
+            var t = localStorage.getItem('ira-theme-v2') || 'dark';
+            document.documentElement.setAttribute('data-theme', t);
+            document.documentElement.setAttribute('data-bs-theme', t);
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Titillium+Web:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" />
+</head>
+<body>
+<div class="ira-auth-shell">
+    <div class="ira-auth-showcase">
+        <div class="d-flex align-items-center gap-2 position-relative">
+            <span class="ira-brand-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+            <span class="fs-4 fw-bold" style="font-family:'Titillium Web',sans-serif">Hire<span style="color:#f59e0b">Loom</span></span>
+        </div>
+
+        <div class="position-relative my-auto py-4">
+            <span class="badge mb-3 px-3 py-2" style="background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)">
+                Candidate Portal
+            </span>
+            <h1 class="display-5 fw-bold mb-3" style="line-height:1.08;max-width:480px">
+                Stand out with an <span style="color:#f59e0b">AI-ready</span> profile.
+            </h1>
+            <p class="opacity-75 mb-4" style="max-width:420px">
+                Upload your resume once, get instant job match percentages, optimize bullets for ATS, and practice mock interviews tailored to every role.
+            </p>
+            <div class="ira-auth-feature d-flex align-items-center gap-3" style="max-width:400px">
+                <div class="ira-gauge" style="--pct:92;--gauge-color:#f59e0b;width:62px;height:62px">
+                    <span class="ira-gauge-value" style="font-size:.9rem;color:var(--ira-text)">92%</span>
+                </div>
+                <div>
+                    <div class="fw-semibold small">Instant Match Score</div>
+                    <div class="opacity-75" style="font-size:.78rem">Matched skills &amp; gap roadmap calculated automatically.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="small opacity-50 position-relative">
+            GDPR-friendly · Export or delete your data anytime
+        </div>
+    </div>
+
+    <div class="ira-auth-panel">
+        <button type="button" class="ira-icon-btn ira-theme-toggle position-absolute top-0 end-0 m-4" title="Switch theme" aria-label="Switch theme">
+            <i class="fa-solid fa-moon"></i>
+        </button>
+
+        <div class="w-100 ira-fade-in" style="max-width:430px">
+            <h2 class="fw-bold mb-1">Create your account</h2>
+            <p class="text-muted small mb-4">Join as a candidate to upload your resume and track applications.</p>
+
+            <form asp-controller="Account" asp-action="Register" method="post" data-ira-spinner>
+                <div asp-validation-summary="All" class="text-danger small mb-3"></div>
+                <div class="mb-3">
+                    <label asp-for="DisplayName" class="form-label small fw-semibold"></label>
+                    <input asp-for="DisplayName" class="form-control py-2" autofocus placeholder="Your full name" />
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-sm-6">
+                        <label asp-for="Username" class="form-label small fw-semibold"></label>
+                        <input asp-for="Username" class="form-control py-2" placeholder="username" />
+                    </div>
+                    <div class="col-sm-6">
+                        <label asp-for="Email" class="form-label small fw-semibold"></label>
+                        <input asp-for="Email" class="form-control py-2" placeholder="you@example.com" />
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Password" for="regPassword" class="form-label small fw-semibold"></label>
+                    <div class="input-group">
+                        <input asp-for="Password" id="regPassword" class="form-control py-2" placeholder="Minimum 6 characters" />
+                        <button class="btn btn-outline-secondary" style="border-radius:0 10px 10px 0" type="button" data-toggle-password="#regPassword" aria-label="Show password">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="mb-4">
+                    <label asp-for="ConfirmPassword" class="form-label small fw-semibold"></label>
+                    <input asp-for="ConfirmPassword" class="form-control py-2" placeholder="Repeat password" />
+                </div>
+                <button type="submit" class="btn btn-primary w-100 py-2" data-loading-text="Creating account…">
+                    Create account <i class="fa-solid fa-arrow-right ms-1"></i>
+                </button>
+            </form>
+
+            <div class="text-center mt-4 pt-3 border-top small text-muted">
+                Already have an account? <a asp-controller="Account" asp-action="Login" class="fw-semibold text-decoration-none">Sign in →</a>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="~/js/site.js"></script>
+</body>
+</html>

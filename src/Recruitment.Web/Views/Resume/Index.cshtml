@@ -1,0 +1,176 @@
+@model object
+@{
+    ViewData["Title"] = "Upload Resume";
+    var isCandidate = ViewBag.IsCandidate as bool? ?? false;
+    var versions = ViewBag.Versions as IReadOnlyList<ResumeVersionDto> ?? Array.Empty<ResumeVersionDto>();
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title">@(isCandidate ? "Smart Resume Management" : "Resume Upload Portal")</h2>
+        <p class="ira-page-subtitle">Upload, preview, and manage resume versions. Re-uploading updates your existing profile with no duplicates.</p>
+    </div>
+    @if (isCandidate)
+    {
+        <a asp-controller="Portal" asp-action="Profile" class="btn btn-outline-primary btn-sm">
+            <i class="fa-solid fa-id-card me-1"></i>View Profile
+        </a>
+    }
+</div>
+
+<div class="card p-4 mb-4 ira-fade-in">
+    <form id="uploadForm" asp-action="Upload" method="post" enctype="multipart/form-data">
+        @Html.AntiForgeryToken()
+        <div id="dropzone" class="ira-dropzone mb-3">
+            <i class="fa-solid fa-cloud-arrow-up d-block mb-2"></i>
+            <div class="fw-semibold">Drag &amp; drop @(isCandidate ? "your resume" : "resume file(s)") here</div>
+            <div class="text-muted small">or click to browse · .pdf, .docx, .txt, .md, .json, .csv</div>
+            <input id="fileInput" type="file" name="files" class="d-none" accept=".txt,.pdf,.docx,.md,.json,.csv" @(isCandidate ? "" : "multiple") required />
+        </div>
+        <ul id="fileList" class="list-group mb-3"></ul>
+
+        <!-- Live 4-Stage Upload Progress -->
+        <div id="stageProgress" class="d-none mb-3 p-3 bg-light border rounded">
+            <div class="d-flex justify-content-between text-center small mb-2">
+                <span class="stage-pill fw-semibold text-primary" data-stage="0"><i class="fa-solid fa-circle-dot me-1"></i>Uploaded</span>
+                <span class="stage-pill text-muted" data-stage="1"><i class="fa-regular fa-circle me-1"></i>Extracted</span>
+                <span class="stage-pill text-muted" data-stage="2"><i class="fa-regular fa-circle me-1"></i>Parsed (AI)</span>
+                <span class="stage-pill text-muted" data-stage="3"><i class="fa-regular fa-circle me-1"></i>Ready</span>
+            </div>
+            <div class="progress" style="height:8px;border-radius:999px">
+                <div id="stageBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width:25%"></div>
+            </div>
+            <div id="stageStatus" class="small text-muted mt-2">Uploading file…</div>
+        </div>
+        <div id="uploadError" class="alert alert-danger d-none mb-3"></div>
+
+        <button id="uploadBtn" type="submit" class="btn btn-primary">
+            <i class="fa-solid fa-file-arrow-up me-1"></i>Upload &amp; Process
+        </button>
+    </form>
+</div>
+
+@if (isCandidate && versions.Count > 0)
+{
+    <div class="card p-0 ira-fade-in">
+        <div class="card-header bg-white fw-semibold">
+            <i class="fa-solid fa-clock-rotate-left text-primary me-2"></i>Resume Version History (@versions.Count)
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th class="ps-3">File Name</th>
+                        <th>Status</th>
+                        <th>Uploaded</th>
+                        <th>Active</th>
+                        <th class="text-end pe-3">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var v in versions)
+                    {
+                        <tr>
+                            <td class="ps-3 fw-medium"><i class="fa-regular fa-file-lines text-primary me-2"></i>@v.FileName</td>
+                            <td><span class="badge bg-light text-dark border">@v.Status</span></td>
+                            <td class="small text-muted">@v.CreatedAtUtc.ToLocalTime().ToString("g")</td>
+                            <td>
+                                @if (v.IsActive)
+                                {
+                                    <span class="badge bg-success"><i class="fa-solid fa-check me-1"></i>Active</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary-subtle text-secondary-emphasis">Archived</span>
+                                }
+                            </td>
+                            <td class="text-end pe-3">
+                                <a asp-controller="Portal" asp-action="Resume" asp-route-id="@v.Id" asp-route-inline="true" target="_blank" class="btn btn-outline-secondary btn-sm">
+                                    <i class="fa-regular fa-eye me-1"></i>Preview
+                                </a>
+                                <a asp-controller="Portal" asp-action="Resume" asp-route-id="@v.Id" class="btn btn-outline-secondary btn-sm">
+                                    <i class="fa-solid fa-download"></i>
+                                </a>
+                                @if (!v.IsActive)
+                                {
+                                    <form asp-controller="Portal" asp-action="ActivateResume" asp-route-id="@v.Id" asp-route-returnTo="resume" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-outline-primary btn-sm">Set Active</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@section Scripts {
+<script>
+iraInitDropzone('dropzone', 'fileInput', 'fileList');
+
+(() => {
+    const isCandidate = @(isCandidate ? "true" : "false");
+    if (!isCandidate) return;
+
+    const form = document.getElementById('uploadForm');
+    const fileInput = document.getElementById('fileInput');
+    const progress = document.getElementById('stageProgress');
+    const bar = document.getElementById('stageBar');
+    const status = document.getElementById('stageStatus');
+    const errBox = document.getElementById('uploadError');
+    const btn = document.getElementById('uploadBtn');
+
+    function setStage(idx, text, pct) {
+        bar.style.width = pct + '%';
+        status.textContent = text;
+        progress.querySelectorAll('.stage-pill').forEach(el => {
+            const s = Number(el.dataset.stage);
+            el.className = s < idx ? 'stage-pill fw-semibold text-success'
+                : s === idx ? 'stage-pill fw-semibold text-primary'
+                : 'stage-pill text-muted';
+        });
+    }
+
+    form.addEventListener('submit', async (e) => {
+        if (!fileInput.files || !fileInput.files.length) return;
+        e.preventDefault();
+        errBox.classList.add('d-none');
+        progress.classList.remove('d-none');
+        btn.disabled = true;
+
+        setStage(0, 'Uploading resume securely…', 20);
+        const t1 = setTimeout(() => setStage(1, 'Extracting text from document…', 45), 400);
+        const t2 = setTimeout(() => setStage(2, 'Parsing skills, experience & education with Groq AI…', 75), 1100);
+
+        try {
+            const fd = new FormData();
+            fd.append('file', fileInput.files[0]);
+            const res = await fetch('/Resume/UploadAjax', { method: 'POST', body: fd });
+            clearTimeout(t1); clearTimeout(t2);
+            const data = await res.json();
+            if (!res.ok) {
+                errBox.classList.remove('d-none');
+                errBox.textContent = data.message || 'Upload failed.';
+                bar.classList.remove('progress-bar-animated');
+                bar.classList.add('bg-danger');
+                status.textContent = 'Processing failed.';
+                btn.disabled = false;
+                return;
+            }
+            bar.classList.remove('progress-bar-animated');
+            bar.classList.add('bg-success');
+            setStage(3, `Ready! Updated profile for ${data.candidateName}. Redirecting…`, 100);
+            setTimeout(() => window.location.href = '/Portal/Profile', 700);
+        } catch {
+            clearTimeout(t1); clearTimeout(t2);
+            errBox.classList.remove('d-none');
+            errBox.textContent = 'Network error during upload.';
+            btn.disabled = false;
+        }
+    });
+})();
+</script>
+}

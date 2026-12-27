@@ -1,0 +1,567 @@
+@model ApplicationPipelineViewModel
+@using Recruitment.Domain.Enums
+@using System.Text.Json
+@using System.Text.Json.Serialization
+@{
+    ViewData["Title"] = "Applications Pipeline";
+    var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title"><i class="fa-solid fa-diagram-project text-primary me-2"></i>Application Pipeline</h2>
+        <p class="ira-page-subtitle">@Model.Applications.Count application(s). Drag cards across Kanban columns, move in bulk, or click any candidate to inspect profile &amp; notes.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form method="get" class="d-flex gap-2">
+            <select name="jobId" class="form-select form-select-sm" style="min-width:200px" onchange="this.form.submit()">
+                <option value="">All roles</option>
+                @foreach (var j in Model.Jobs)
+                {
+                    <option value="@j.Id" selected="@(Model.SelectedJobId == j.Id)">@j.Title@(j.IsOpen ? "" : " (Closed)")</option>
+                }
+            </select>
+        </form>
+        <select id="appSort" class="form-select form-select-sm" style="width:160px">
+            <option value="newest">Sort: Newest</option>
+            <option value="fit">Sort: Fit Score ↓</option>
+        </select>
+        <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-primary" id="appKanbanBtn"><i class="fa-solid fa-table-columns me-1"></i>Kanban</button>
+            <button type="button" class="btn btn-outline-primary" id="appTableBtn"><i class="fa-solid fa-table-list me-1"></i>Table</button>
+        </div>
+    </div>
+</div>
+
+@if (Model.Applications.Count == 0)
+{
+    <div class="alert alert-info d-flex align-items-center gap-2"><i class="fa-solid fa-circle-info"></i>No applications have been submitted yet.</div>
+}
+else
+{
+    <!-- Bulk Action Bar (Table View) -->
+    <form asp-action="BulkUpdateStatus" method="post" id="bulkForm" class="card p-2 mb-3 d-none">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="filterJobId" value="@Model.SelectedJobId" />
+        <div id="bulkHiddenIds"></div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="small fw-semibold ms-1"><span id="bulkCount">0</span> selected:</span>
+            <select name="status" class="form-select form-select-sm" style="width:150px">
+                @foreach (var s in Enum.GetValues<ApplicationStatus>())
+                {
+                    <option value="@s" selected="@(s == ApplicationStatus.Shortlisted)">Move to @s</option>
+                }
+            </select>
+            <input name="note" class="form-control form-control-sm" style="max-width:220px" placeholder="Optional note…" />
+            <button type="submit" class="btn btn-sm btn-primary">Apply Bulk Move</button>
+            <button type="button" class="btn btn-sm btn-link text-muted" id="bulkClearBtn">Clear</button>
+        </div>
+    </form>
+
+    <!-- Visual Kanban Board -->
+    <div id="kanbanBoard" class="d-flex gap-3 pb-3" style="overflow-x:auto;align-items:flex-start"></div>
+
+    <!-- Table View -->
+    <div id="appTableWrap" class="card p-0 d-none">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-3" style="width:36px"><input type="checkbox" class="form-check-input" id="selectAllApps" /></th>
+                        <th>Candidate</th>
+                        <th>Role</th>
+                        <th>Fit Score</th>
+                        <th>Stage</th>
+                        <th>Update Status</th>
+                    </tr>
+                </thead>
+                <tbody id="appTableBody"></tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<!-- Shared Candidate Detail Slide-Over Drawer -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="candidateDrawer" style="width:520px;max-width:100vw">
+    <div class="offcanvas-header border-bottom">
+        <div class="d-flex align-items-center gap-2">
+            <span id="drawerAvatar" class="ira-user-avatar" style="width:40px;height:40px;background:var(--ira-primary);color:#fff">?</span>
+            <div>
+                <h5 class="offcanvas-title mb-0" id="drawerName">Candidate</h5>
+                <small class="text-muted" id="drawerSubtitle"></small>
+            </div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+    </div>
+    <div class="offcanvas-body">
+        <div id="drawerContacts" class="d-flex flex-wrap gap-2 mb-2"></div>
+        <div id="drawerResume" class="mb-3"></div>
+        <div class="card border-warning-subtle bg-warning-subtle bg-opacity-25 mb-3">
+            <div class="card-body py-2 px-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="small fw-semibold"><i class="fa-solid fa-lock text-warning me-1"></i>Private Review &amp; Notes</span>
+                    <span class="small text-muted" id="reviewStatus"></span>
+                </div>
+                <div id="drawerStars" class="mb-2"></div>
+                <div id="drawerTags" class="d-flex flex-wrap gap-1 mb-2"></div>
+                <div class="input-group input-group-sm mb-2">
+                    <textarea id="newNoteInput" class="form-control" rows="2" placeholder="Add private note…"></textarea>
+                    <button type="button" class="btn btn-warning text-dark" id="addNoteBtn">Save</button>
+                </div>
+                <div id="drawerNotesList" class="d-flex flex-column gap-2" style="max-height:200px;overflow-y:auto"></div>
+            </div>
+        </div>
+        <h6 class="text-muted text-uppercase small mb-2">Skills</h6>
+        <div id="drawerSkills" class="mb-3"></div>
+        <h6 class="text-muted text-uppercase small mb-2">Experience</h6>
+        <div id="drawerExperience"></div>
+    </div>
+</div>
+
+<!-- Schedule / Reschedule Interview Modal -->
+<div class="modal fade" id="scheduleInterviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="scheduleInterviewForm">
+                <div class="modal-header">
+                    <h5 class="modal-title mb-0"><i class="fa-regular fa-calendar-check text-primary me-2"></i>Schedule Interview</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="small text-muted mb-3" id="ivCandidateLabel"></div>
+                    <div id="ivError" class="alert alert-danger py-2 small d-none"></div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-7">
+                            <label class="form-label small fw-semibold" for="ivDateTime">Date &amp; Time (Local)</label>
+                            <input type="datetime-local" id="ivDateTime" class="form-control form-control-sm" required />
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small fw-semibold" for="ivDuration">Duration</label>
+                            <select id="ivDuration" class="form-select form-select-sm">
+                                <option value="30">30 minutes</option>
+                                <option value="45" selected>45 minutes</option>
+                                <option value="60">60 minutes</option>
+                                <option value="90">90 minutes</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-5">
+                            <label class="form-label small fw-semibold" for="ivFormat">Format</label>
+                            <select id="ivFormat" class="form-select form-select-sm">
+                                <option value="Video">Video</option>
+                                <option value="Phone">Phone</option>
+                                <option value="Onsite">Onsite</option>
+                            </select>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label small fw-semibold" for="ivInterviewer">Interviewer</label>
+                            <input type="text" id="ivInterviewer" class="form-control form-control-sm" placeholder="e.g. Hiring Lead" />
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold" for="ivLocation">Meeting Link or Location</label>
+                        <input type="text" id="ivLocation" class="form-control form-control-sm" placeholder="https://meet.google.com/... or Room 3B" />
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label small fw-semibold" for="ivNotes">Notes for Candidate</label>
+                        <textarea id="ivNotes" class="form-control form-control-sm" rows="2" placeholder="Agenda, topics to prepare, or parking info…"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer d-flex justify-content-between">
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-danger d-none" id="ivCancelBtn">Cancel Interview</button>
+                        <a class="btn btn-sm btn-outline-secondary d-none" id="ivIcsLink" href="#"><i class="fa-regular fa-calendar-plus me-1"></i>.ics</a>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-sm btn-primary" id="ivSaveBtn">Save &amp; Send Invite</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Inline Resume Preview Modal -->
+<div class="modal fade" id="resumePreviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered" style="height:88vh">
+        <div class="modal-content h-100">
+            <div class="modal-header py-2">
+                <h6 class="modal-title mb-0" id="resumePreviewTitle">Resume Preview</h6>
+                <div class="d-flex align-items-center gap-2">
+                    <a id="resumePreviewDownload" class="btn btn-sm btn-outline-primary" href="#"><i class="fa-solid fa-download me-1"></i>Download</a>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+            </div>
+            <div class="modal-body p-0">
+                <iframe id="resumePreviewFrame" src="about:blank" style="width:100%;height:100%;border:0" title="Resume Preview"></iframe>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    const stages = ['Applied', 'Screening', 'Shortlisted', 'Interview', 'Offer', 'Rejected'];
+    const stageColor = {
+        Applied: '#0078D4', Screening: '#0EA5E9', Shortlisted: '#8764B8',
+        Interview: '#FFB900', Offer: '#107C10', Rejected: '#D13438'
+    };
+    const nextStage = {
+        Applied: 'Screening', Screening: 'Shortlisted', Shortlisted: 'Interview', Interview: 'Offer'
+    };
+    const scoreColor = s => s >= 85 ? '#107C10' : s >= 70 ? '#0078D4' : s >= 50 ? '#FFB900' : '#D13438';
+    const esc = s => (s ?? '').toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    const apps = @Html.Raw(JsonSerializer.Serialize(Model.Applications, jsonOptions));
+    if (!apps.length) return;
+    const candidates = @Html.Raw(JsonSerializer.Serialize(Model.Candidates, jsonOptions));
+    const reviews = @Html.Raw(JsonSerializer.Serialize(Model.Reviews, jsonOptions));
+    const candMap = new Map(candidates.map(c => [c.id, c]));
+    const reviewMap = new Map(reviews.map(r => [r.candidateId, r]));
+    const selectedJobId = @Html.Raw(JsonSerializer.Serialize(Model.SelectedJobId?.ToString() ?? ""));
+
+    let viewMode = localStorage.getItem('ira_app_view') || 'kanban';
+    const selectedIds = new Set();
+    let activeCandId = null;
+
+    const getSortedApps = () => {
+        const sort = document.getElementById('appSort').value;
+        return [...apps].sort((a, b) => sort === 'fit'
+            ? (b.fitScore || 0) - (a.fitScore || 0)
+            : new Date(b.updatedAtUtc) - new Date(a.updatedAtUtc));
+    };
+
+    const syncBulkBar = () => {
+        const bar = document.getElementById('bulkForm');
+        document.getElementById('bulkCount').textContent = selectedIds.size;
+        bar.classList.toggle('d-none', selectedIds.size === 0 || viewMode !== 'table');
+        document.getElementById('bulkHiddenIds').innerHTML = Array.from(selectedIds)
+            .map(id => `<input type="hidden" name="applicationIds" value="${esc(id)}" />`).join('');
+    };
+
+    const moveStage = async (appId, targetStatus) => {
+        const resp = await fetch(`/Application/MoveStage/${encodeURIComponent(appId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: targetStatus, note: `Moved to ${targetStatus} via pipeline board` })
+        });
+        if (!resp.ok) {
+            alert('Could not update application stage.');
+            return;
+        }
+        const updated = await resp.json();
+        const idx = apps.findIndex(a => a.id === appId);
+        if (idx >= 0) apps[idx] = updated;
+            render();
+    };
+
+    const renderKanban = (sorted) => {
+        const board = document.getElementById('kanbanBoard');
+        board.innerHTML = stages.map(stage => {
+            const colApps = sorted.filter(a => a.status === stage);
+            return `
+            <div class="kanban-col bg-light border rounded-3 p-2 flex-shrink-0" data-stage="${stage}" style="width:270px;min-height:360px">
+                <div class="d-flex justify-content-between align-items-center mb-2 px-1">
+                    <span class="fw-semibold small d-flex align-items-center gap-2">
+                        <span style="width:10px;height:10px;border-radius:50%;background:${stageColor[stage]};display:inline-block"></span>
+                        ${stage}
+                    </span>
+                    <span class="badge bg-white text-dark border">${colApps.length}</span>
+                </div>
+                <div class="d-flex flex-column gap-2 kanban-dropzone" data-stage="${stage}">
+                    ${colApps.map(a => {
+                        const rev = reviewMap.get(a.candidateId);
+                        const nxt = nextStage[a.status];
+                        return `
+                        <div class="card p-2 shadow-sm kanban-card" draggable="true" data-app-id="${a.id}" style="cursor:grab">
+                            <div class="d-flex justify-content-between align-items-start gap-1">
+                                <button type="button" class="btn btn-link p-0 text-start fw-semibold text-decoration-none text-dark cand-open-btn" data-cid="${a.candidateId}">
+                                    ${esc(a.candidateName)}
+                                </button>
+                                <span class="score-pill" style="background:${scoreColor(a.fitScore)};font-size:.7rem;padding:2px 7px">${Math.round(a.fitScore)}%</span>
+                            </div>
+                            <div class="small text-muted text-truncate">${esc(a.jobTitle)}</div>
+                            ${a.scheduledInterview ? `<div class="mt-1"><span class="badge bg-warning text-dark" style="font-size:.66rem"><i class="fa-regular fa-calendar me-1"></i>${new Date(a.scheduledInterview.scheduledAtUtc).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${esc(a.scheduledInterview.format)}</span></div>` : ''}
+                            ${rev?.starRating ? `<div class="small mt-1 text-warning">${'★'.repeat(rev.starRating)}</div>` : ''}
+                            <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top gap-1">
+                                <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 schedule-iv-btn" data-app-id="${a.id}" title="${a.scheduledInterview ? 'Edit / cancel interview' : 'Schedule interview'}" style="font-size:.7rem"><i class="fa-regular fa-calendar-plus"></i></button>
+                                ${nxt ? `<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 next-stage-btn" data-app-id="${a.id}" data-next="${nxt}" style="font-size:.7rem">→ ${nxt}</button>` : ''}
+                            </div>
+                        </div>`;
+                    }).join('')}
+                </div>
+            </div>`;
+        }).join('');
+
+        // Drag & drop handlers
+        let draggedId = null;
+        board.querySelectorAll('.kanban-card').forEach(card => {
+            card.addEventListener('dragstart', () => {
+                draggedId = card.dataset.appId;
+                card.classList.add('opacity-50');
+            });
+            card.addEventListener('dragend', () => card.classList.remove('opacity-50'));
+        });
+        board.querySelectorAll('.kanban-col').forEach(col => {
+            col.addEventListener('dragover', e => {
+                e.preventDefault();
+                col.classList.add('border-primary', 'bg-primary-subtle');
+            });
+            col.addEventListener('dragleave', () => col.classList.remove('border-primary', 'bg-primary-subtle'));
+            col.addEventListener('drop', e => {
+                e.preventDefault();
+                col.classList.remove('border-primary', 'bg-primary-subtle');
+                if (draggedId) {
+                    const app = apps.find(a => a.id === draggedId);
+                    if (app && app.status !== col.dataset.stage) {
+                        moveStage(draggedId, col.dataset.stage);
+                    }
+                    draggedId = null;
+                }
+            });
+        });
+        board.querySelectorAll('.next-stage-btn').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.stopPropagation();
+                moveStage(btn.dataset.appId, btn.dataset.next);
+            });
+        });
+        board.querySelectorAll('.cand-open-btn').forEach(btn => {
+            btn.addEventListener('click', () => openDrawer(btn.dataset.cid));
+        });
+        board.querySelectorAll('.schedule-iv-btn').forEach(btn => {
+            btn.addEventListener('click', e => { e.stopPropagation(); openInterviewModal(btn.dataset.appId); });
+        });
+    };
+
+    const renderTable = (sorted) => {
+        const body = document.getElementById('appTableBody');
+        body.innerHTML = sorted.map(a => `
+            <tr>
+                <td class="ps-3"><input type="checkbox" class="form-check-input app-select-cb" data-app-id="${a.id}" ${selectedIds.has(a.id) ? 'checked' : ''} /></td>
+                <td>
+                    <button type="button" class="btn btn-link p-0 fw-semibold text-decoration-none cand-open-btn" data-cid="${a.candidateId}">${esc(a.candidateName)}</button>
+                    <div class="small text-muted">Applied ${new Date(a.createdAtUtc).toLocaleDateString()}</div>
+                </td>
+                <td class="small">${esc(a.jobTitle)}</td>
+                <td><span class="score-pill" style="background:${scoreColor(a.fitScore)}">${Math.round(a.fitScore)}%</span></td>
+                <td>
+                    <span class="badge" style="background:${stageColor[a.status]}">${a.status}</span>
+                    ${a.scheduledInterview ? `<div class="small text-warning mt-1" style="font-size:.7rem"><i class="fa-regular fa-calendar me-1"></i>${new Date(a.scheduledInterview.scheduledAtUtc).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+                </td>
+                <td style="min-width:255px">
+                    <div class="d-flex gap-1 align-items-center">
+                        <select class="form-select form-select-sm table-stage-select" data-app-id="${a.id}" style="width:130px">
+                            ${stages.map(s => `<option value="${s}" ${s === a.status ? 'selected' : ''}>${s}</option>`).join('')}
+                        </select>
+                        <button type="button" class="btn btn-sm btn-outline-warning schedule-iv-btn" data-app-id="${a.id}" title="${a.scheduledInterview ? 'Edit interview' : 'Schedule interview'}"><i class="fa-regular fa-calendar-plus"></i></button>
+                        ${nextStage[a.status] ? `<button type="button" class="btn btn-sm btn-outline-primary next-stage-btn" data-app-id="${a.id}" data-next="${nextStage[a.status]}">→</button>` : ''}
+                    </div>
+                </td>
+            </tr>`).join('');
+
+        body.querySelectorAll('.app-select-cb').forEach(cb => {
+            cb.addEventListener('change', () => {
+                if (cb.checked) selectedIds.add(cb.dataset.appId);
+                else selectedIds.delete(cb.dataset.appId);
+                syncBulkBar();
+            });
+        });
+        body.querySelectorAll('.table-stage-select').forEach(sel => {
+            sel.addEventListener('change', () => moveStage(sel.dataset.appId, sel.value));
+        });
+        body.querySelectorAll('.next-stage-btn').forEach(btn => {
+            btn.addEventListener('click', () => moveStage(btn.dataset.appId, btn.dataset.next));
+        });
+        body.querySelectorAll('.cand-open-btn').forEach(btn => {
+            btn.addEventListener('click', () => openDrawer(btn.dataset.cid));
+        });
+        body.querySelectorAll('.schedule-iv-btn').forEach(btn => {
+            btn.addEventListener('click', () => openInterviewModal(btn.dataset.appId));
+        });
+    };
+
+    const render = () => {
+        const sorted = getSortedApps();
+        document.getElementById('kanbanBoard').classList.toggle('d-none', viewMode !== 'kanban');
+        document.getElementById('appTableWrap').classList.toggle('d-none', viewMode !== 'table');
+        document.getElementById('appKanbanBtn').className = viewMode === 'kanban' ? 'btn btn-primary' : 'btn btn-outline-primary';
+        document.getElementById('appTableBtn').className = viewMode === 'table' ? 'btn btn-primary' : 'btn btn-outline-primary';
+        if (viewMode === 'kanban') renderKanban(sorted);
+        else renderTable(sorted);
+        syncBulkBar();
+    };
+
+    document.getElementById('appKanbanBtn').addEventListener('click', () => {
+        viewMode = 'kanban'; localStorage.setItem('ira_app_view', viewMode); render();
+    });
+    document.getElementById('appTableBtn').addEventListener('click', () => {
+        viewMode = 'table'; localStorage.setItem('ira_app_view', viewMode); render();
+    });
+    document.getElementById('appSort').addEventListener('change', render);
+    document.getElementById('selectAllApps').addEventListener('change', e => {
+        if (e.target.checked) apps.forEach(a => selectedIds.add(a.id));
+        else selectedIds.clear();
+            render();
+    });
+    document.getElementById('bulkClearBtn').addEventListener('click', () => {
+        selectedIds.clear(); render();
+    });
+
+    // ----- Candidate Drawer + Inline Resume Preview + Notes -----
+    const drawer = new bootstrap.Offcanvas(document.getElementById('candidateDrawer'));
+    const previewEl = document.getElementById('resumePreviewModal');
+    const previewModal = new bootstrap.Modal(previewEl);
+    previewEl.addEventListener('hidden.bs.modal', () => document.getElementById('resumePreviewFrame').src = 'about:blank');
+
+    const renderReview = (rev) => {
+        const rating = rev?.starRating || 0;
+        let stars = '';
+        for (let i = 1; i <= 5; i++) stars += `<i class="${i <= rating ? 'fa-solid text-warning' : 'fa-regular text-muted'} fa-star me-1"></i>`;
+        document.getElementById('drawerStars').innerHTML = stars;
+        document.getElementById('drawerTags').innerHTML = (rev?.tags || []).map(t => `<span class="badge rounded-pill bg-secondary">${esc(t)}</span>`).join('');
+        const notes = rev?.notes || [];
+        document.getElementById('drawerNotesList').innerHTML = notes.length
+            ? notes.map(n => `<div class="bg-white border rounded p-2 small"><div class="fw-semibold">${esc(n.author)} <span class="text-muted fw-normal" style="font-size:.68rem">${new Date(n.createdAtUtc).toLocaleString()}</span></div><div>${esc(n.content)}</div></div>`).join('')
+            : '<div class="small text-muted">No private notes yet.</div>';
+    };
+
+    document.getElementById('addNoteBtn').addEventListener('click', async () => {
+        if (!activeCandId) return;
+        const input = document.getElementById('newNoteInput');
+        const content = input.value.trim();
+        if (!content) return;
+        const resp = await fetch(`/Candidate/AddNote/${encodeURIComponent(activeCandId)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content })
+        });
+        if (resp.ok) {
+            const updated = await resp.json();
+            reviewMap.set(activeCandId, updated);
+            input.value = '';
+            renderReview(updated);
+            document.getElementById('reviewStatus').textContent = 'Saved';
+                render();
+        }
+    });
+
+    const openDrawer = (cid) => {
+        const c = candMap.get(cid);
+        if (!c) return;
+        activeCandId = cid;
+        document.getElementById('reviewStatus').textContent = '';
+        document.getElementById('drawerAvatar').textContent = (c.fullName || '?')[0].toUpperCase();
+        document.getElementById('drawerName').textContent = c.fullName;
+        document.getElementById('drawerSubtitle').textContent = `${c.totalYearsExperience} yrs${c.location ? ' · ' + c.location : ''}`;
+        document.getElementById('drawerContacts').innerHTML = [
+            c.email ? `<span class="badge bg-light text-dark border">${esc(c.email)}</span>` : '',
+            c.phone ? `<span class="badge bg-light text-dark border">${esc(c.phone)}</span>` : ''
+        ].join('');
+        document.getElementById('drawerResume').innerHTML = c.latestResumeId
+            ? `<div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" id="drPrevBtn"><i class="fa-regular fa-eye me-1"></i>Preview Inline</button>
+                <a class="btn btn-sm btn-outline-primary flex-fill" href="/Candidate/Resume/${encodeURIComponent(c.latestResumeId)}"><i class="fa-solid fa-download me-1"></i>Download</a>
+               </div>`
+            : '<div class="small text-muted">No resume linked.</div>';
+        document.getElementById('drPrevBtn')?.addEventListener('click', () => {
+            document.getElementById('resumePreviewTitle').textContent = c.latestResumeFileName || 'Resume Preview';
+            document.getElementById('resumePreviewDownload').href = `/Candidate/Resume/${encodeURIComponent(c.latestResumeId)}`;
+            document.getElementById('resumePreviewFrame').src = `/Candidate/Resume/${encodeURIComponent(c.latestResumeId)}?inline=true`;
+            previewModal.show();
+        });
+        renderReview(reviewMap.get(cid) || { starRating: 0, tags: [], notes: [] });
+        document.getElementById('drawerSkills').innerHTML = (c.skills || []).map(s => `<span class="badge bg-primary-subtle text-primary-emphasis border me-1 mb-1">${esc(s)}</span>`).join('') || '<span class="small text-muted">None</span>';
+        document.getElementById('drawerExperience').innerHTML = (c.experiences || []).map(e => `<div class="border-start border-2 border-primary ps-2 mb-2 small"><strong>${esc(e.role)}</strong> · ${esc(e.company)} (${e.years} yr)</div>`).join('') || '<span class="small text-muted">None</span>';
+        drawer.show();
+    };
+
+    // ----- Interview Scheduling Modal -----
+    const ivModal = new bootstrap.Modal(document.getElementById('scheduleInterviewModal'));
+    let activeIvAppId = null;
+
+    const toLocalInput = (isoUtc) => {
+        const d = isoUtc ? new Date(isoUtc) : new Date(Date.now() + 86400000);
+        if (!isoUtc) d.setHours(10, 0, 0, 0);
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+
+    const openInterviewModal = (appId) => {
+        const app = apps.find(a => a.id === appId);
+        if (!app) return;
+        activeIvAppId = appId;
+        const iv = app.scheduledInterview;
+        document.getElementById('ivCandidateLabel').textContent = `${app.candidateName} · ${app.jobTitle}`;
+        document.getElementById('ivError').classList.add('d-none');
+        document.getElementById('ivDateTime').value = toLocalInput(iv?.scheduledAtUtc);
+        document.getElementById('ivDuration').value = String(iv?.durationMinutes || 45);
+        document.getElementById('ivFormat').value = iv?.format || 'Video';
+        document.getElementById('ivInterviewer').value = iv?.interviewerName || '';
+        document.getElementById('ivLocation').value = iv?.locationOrLink || '';
+        document.getElementById('ivNotes').value = iv?.notes || '';
+        document.getElementById('ivCancelBtn').classList.toggle('d-none', !iv);
+        const icsLink = document.getElementById('ivIcsLink');
+        icsLink.classList.toggle('d-none', !iv);
+        if (iv) icsLink.href = `/Application/InterviewIcs/${encodeURIComponent(appId)}`;
+        ivModal.show();
+    };
+
+    document.getElementById('scheduleInterviewForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeIvAppId) return;
+        const errBox = document.getElementById('ivError');
+        errBox.classList.add('d-none');
+        const dtVal = document.getElementById('ivDateTime').value;
+        if (!dtVal) { errBox.textContent = 'Please select a date and time.'; errBox.classList.remove('d-none'); return; }
+        const payload = {
+            scheduledAtUtc: new Date(dtVal).toISOString(),
+            durationMinutes: parseInt(document.getElementById('ivDuration').value, 10) || 45,
+            format: document.getElementById('ivFormat').value,
+            interviewerName: document.getElementById('ivInterviewer').value.trim() || null,
+            locationOrLink: document.getElementById('ivLocation').value.trim() || null,
+            notes: document.getElementById('ivNotes').value.trim() || null
+        };
+        const resp = await fetch(`/Application/ScheduleInterview/${encodeURIComponent(activeIvAppId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (!resp.ok) {
+            const data = await resp.json().catch(() => ({}));
+            errBox.textContent = data.message || 'Could not schedule interview.';
+            errBox.classList.remove('d-none');
+            return;
+        }
+        const updated = await resp.json();
+        const idx = apps.findIndex(a => a.id === activeIvAppId);
+        if (idx >= 0) apps[idx] = updated;
+        ivModal.hide();
+        render();
+    });
+
+    document.getElementById('ivCancelBtn').addEventListener('click', async () => {
+        if (!activeIvAppId) return;
+        const resp = await fetch(`/Application/CancelInterview/${encodeURIComponent(activeIvAppId)}`, { method: 'DELETE' });
+        if (!resp.ok) {
+            const data = await resp.json().catch(() => ({}));
+            const errBox = document.getElementById('ivError');
+            errBox.textContent = data.message || 'Could not cancel interview.';
+            errBox.classList.remove('d-none');
+            return;
+        }
+        const updated = await resp.json();
+        const idx = apps.findIndex(a => a.id === activeIvAppId);
+        if (idx >= 0) apps[idx] = updated;
+        ivModal.hide();
+        render();
+    });
+
+    render();
+})();
+</script>
+}

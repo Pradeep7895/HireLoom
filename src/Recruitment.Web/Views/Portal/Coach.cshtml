@@ -1,0 +1,200 @@
+@model IReadOnlyList<Recruitment.Application.DTOs.JobDescriptionDto>
+@{
+    ViewData["Title"] = "AI Career Coach";
+    var selectedJobId = ViewBag.SelectedJobId as Guid?;
+    var hasProfile = ViewBag.HasProfile as bool? ?? false;
+}
+
+<div class="ira-page-header">
+    <div>
+        <h1 class="ira-page-title h3"><i class="fa-solid fa-wand-magic-sparkles text-primary me-2"></i>AI Career Coach</h1>
+        <p class="ira-page-subtitle">Optimize your resume for ATS, build a skill-gap roadmap, and practice mock interviews with instant Groq AI feedback.</p>
+    </div>
+</div>
+
+@if (!hasProfile)
+{
+    <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="fa-solid fa-triangle-exclamation me-2"></i>Create your profile or upload a resume first to unlock personalized AI coaching.</span>
+        <a asp-controller="Resume" asp-action="Index" class="btn btn-primary btn-sm">Upload Resume</a>
+    </div>
+}
+else if (Model.Count == 0)
+{
+    <div class="alert alert-info"><i class="fa-solid fa-circle-info me-2"></i>No open roles are available yet. Check back soon!</div>
+}
+else
+{
+    <div class="card p-3 mb-4 ira-fade-in">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label small fw-semibold mb-1">Target Role</label>
+                <select id="coachJobSelect" class="form-select form-select-sm">
+                    @foreach (var j in Model)
+                    {
+                        <option value="@j.Id" selected="@(selectedJobId == j.Id)">@j.Title @(string.IsNullOrWhiteSpace(j.Department) ? "" : $"({j.Department})")</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <button id="runTipsBtn" type="button" class="btn btn-primary btn-sm w-100">
+                    <i class="fa-solid fa-file-pen me-1"></i>Improve My Resume
+                </button>
+            </div>
+            <div class="col-md-3">
+                <button id="runQuestionsBtn" type="button" class="btn btn-outline-primary btn-sm w-100">
+                    <i class="fa-solid fa-microphone-lines me-1"></i>Start Mock Interview
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabTips" type="button"><i class="fa-solid fa-gauge-high me-1"></i>Resume Optimizer &amp; ATS</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabRoadmap" type="button"><i class="fa-solid fa-route me-1"></i>Skill-Gap Roadmap</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMock" type="button"><i class="fa-solid fa-comments me-1"></i>Mock Interview Practice</button></li>
+    </ul>
+
+    <div class="tab-content">
+        <div class="tab-pane fade show active" id="tabTips">
+            <div id="tipsContainer" class="card p-4 text-center text-muted">
+                Click <strong>Improve My Resume</strong> above to analyze your resume against the selected role.
+            </div>
+        </div>
+        <div class="tab-pane fade" id="tabRoadmap">
+            <div id="roadmapContainer" class="card p-4 text-center text-muted">
+                Run <strong>Improve My Resume</strong> to generate your personalized skill-gap learning roadmap.
+            </div>
+        </div>
+        <div class="tab-pane fade" id="tabMock">
+            <div id="mockContainer" class="card p-4 text-center text-muted">
+                Click <strong>Start Mock Interview</strong> to generate role-specific practice questions powered by Groq AI.
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+<script>
+(() => {
+    const sel = document.getElementById('coachJobSelect');
+    if (!sel) return;
+    const esc = s => (s ?? '').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+    document.getElementById('runTipsBtn')?.addEventListener('click', async () => {
+        const jobId = sel.value;
+        const tipsHost = document.getElementById('tipsContainer');
+        const roadHost = document.getElementById('roadmapContainer');
+        tipsHost.innerHTML = '<div class="py-3"><span class="spinner-border spinner-border-sm text-primary me-2"></span>Analyzing your resume with AI…</div>';
+        roadHost.innerHTML = '<div class="py-3"><span class="spinner-border spinner-border-sm text-primary me-2"></span>Building roadmap…</div>';
+        bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#tabTips"]')).show();
+
+        try {
+            const res = await fetch(`/Portal/CoachTips?jobId=${encodeURIComponent(jobId)}`, { method: 'POST' });
+            const data = await res.json();
+            if (!res.ok) { tipsHost.innerHTML = `<div class="text-danger">${esc(data.message)}</div>`; return; }
+
+            const color = data.atsReadinessScore >= 80 ? '#107C10' : data.atsReadinessScore >= 55 ? '#0078D4' : '#FFB900';
+            tipsHost.className = 'card p-4 ira-fade-in';
+            tipsHost.innerHTML = `
+                <div class="d-flex gap-3 align-items-center mb-3 flex-wrap">
+                    <div class="ira-gauge" style="--pct:${data.atsReadinessScore};--gauge-color:${color}">
+                        <span class="ira-gauge-value">${data.atsReadinessScore}%</span>
+                    </div>
+                    <div class="flex-grow-1">
+                        <h5 class="mb-1">ATS Readiness Score for ${esc(data.jobTitle)} ${data.usedAiFallback ? '<span class="badge bg-warning text-dark ms-1">Fallback</span>' : '<span class="badge bg-success ms-1">Groq AI</span>'}</h5>
+                        <p class="text-muted mb-0">${esc(data.summary)}</p>
+                    </div>
+                </div>
+                <h6 class="text-muted text-uppercase small mb-2">Missing Keywords</h6>
+                <div class="mb-4">${(data.missingKeywords || []).length ? data.missingKeywords.map(k => `<span class="badge bg-danger-subtle text-danger-emphasis border me-1 mb-1">${esc(k)}</span>`).join('') : '<span class="text-success small">No major keywords missing!</span>'}</div>
+                <h6 class="text-muted text-uppercase small mb-2">Bullet-Point Rewrite Suggestions</h6>
+                ${(data.bulletRewrites || []).map(b => `
+                    <div class="border rounded p-3 mb-2 bg-light">
+                        <div class="small text-muted text-decoration-line-through mb-1">${esc(b.original)}</div>
+                        <div class="fw-medium text-success mb-1"><i class="fa-solid fa-arrow-right me-1"></i>${esc(b.improved)}</div>
+                        <div class="small text-muted"><em>Why:</em> ${esc(b.reason)}</div>
+                    </div>`).join('') || '<div class="small text-muted">Your bullet points look strong!</div>'}`;
+
+            roadHost.className = 'card p-4 ira-fade-in';
+            roadHost.innerHTML = (data.skillGapRoadmap || []).length
+                ? data.skillGapRoadmap.map(r => `
+                    <div class="border rounded p-3 mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="mb-0">${esc(r.skill)}</h6>
+                            <div>
+                                <span class="badge ${r.priority === 'High' ? 'bg-danger' : 'bg-warning text-dark'} me-1">${esc(r.priority)} Priority</span>
+                                <span class="badge bg-light text-dark border">~${r.estimatedHours} hrs</span>
+                            </div>
+                        </div>
+                        <ul class="small mb-0">${(r.actionSteps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ul>
+                    </div>`).join('')
+                : '<div class="text-success"><i class="fa-solid fa-circle-check me-1"></i>No skill gaps identified for this role!</div>';
+        } catch {
+            tipsHost.innerHTML = '<div class="text-danger">Failed to reach AI Career Coach.</div>';
+        }
+    });
+
+    document.getElementById('runQuestionsBtn')?.addEventListener('click', async () => {
+        const jobId = sel.value;
+        const mockHost = document.getElementById('mockContainer');
+        mockHost.innerHTML = '<div class="py-3"><span class="spinner-border spinner-border-sm text-primary me-2"></span>Generating tailored interview questions…</div>';
+        bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#tabMock"]')).show();
+
+        try {
+            const res = await fetch(`/Portal/CoachQuestions?jobId=${encodeURIComponent(jobId)}`, { method: 'POST' });
+            const kit = await res.json();
+            if (!res.ok) { mockHost.innerHTML = `<div class="text-danger">${esc(kit.message)}</div>`; return; }
+
+            mockHost.className = 'd-flex flex-column gap-3 ira-fade-in';
+            mockHost.innerHTML = (kit.questions || []).map((q, i) => `
+                <div class="card p-3">
+                    <div class="mb-2">
+                        <span class="badge bg-info text-dark me-1">${esc(q.type)}</span>
+                        <span class="badge bg-light text-dark border me-1">${esc(q.difficulty)}</span>
+                        ${q.targetSkill ? `<span class="badge bg-primary-subtle text-primary-emphasis border">${esc(q.targetSkill)}</span>` : ''}
+                    </div>
+                    <div class="fw-semibold mb-2">Q${i + 1}. ${esc(q.text)}</div>
+                    <textarea id="ans_${i}" rows="3" class="form-control form-control-sm mb-2" placeholder="Type your practice answer here…"></textarea>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small class="text-muted">Focus: ${esc(q.evaluationCriteria || 'Clarity and depth')}</small>
+                        <button type="button" class="btn btn-primary btn-sm" data-eval-idx="${i}" data-job-id="${esc(jobId)}">
+                            <i class="fa-solid fa-wand-magic-sparkles me-1"></i>Get AI Feedback
+                        </button>
+                    </div>
+                    <div id="fb_${i}" class="mt-2"></div>
+                </div>`).join('');
+
+            mockHost.querySelectorAll('[data-eval-idx]').forEach(btn => btn.addEventListener('click', async () => {
+                const i = Number(btn.dataset.evalIdx);
+                const answer = document.getElementById(`ans_${i}`).value.trim();
+                const fbEl = document.getElementById(`fb_${i}`);
+                if (!answer) { fbEl.innerHTML = '<div class="small text-warning">Please type an answer first.</div>'; return; }
+                btn.disabled = true;
+                fbEl.innerHTML = '<div class="small text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Evaluating answer…</div>';
+                try {
+                    const fr = await fetch('/Portal/CoachFeedback', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ jobDescriptionId: btn.dataset.jobId, question: kit.questions[i].text, answer })
+                    });
+                    const fb = await fr.json();
+                    if (!fr.ok) { fbEl.innerHTML = `<div class="small text-danger">${esc(fb.message)}</div>`; return; }
+                    const c = fb.score >= 8 ? 'success' : fb.score >= 5 ? 'primary' : 'warning';
+                    fbEl.innerHTML = `
+                        <div class="border rounded p-3 bg-light small">
+                            <div class="fw-bold mb-1">Score: <span class="badge bg-${c}">${fb.score}/10</span></div>
+                            <div class="mb-1"><strong>Strengths:</strong> ${(fb.strengths || []).map(esc).join(' · ')}</div>
+                            <div class="mb-1"><strong>Improvements:</strong> ${(fb.improvements || []).map(esc).join(' · ')}</div>
+                            <div class="text-muted"><strong>Hint:</strong> ${esc(fb.modelAnswerHint)}</div>
+                        </div>`;
+                } finally {
+                    btn.disabled = false;
+                }
+            }));
+        } catch {
+            mockHost.innerHTML = '<div class="text-danger">Failed to generate practice questions.</div>';
+        }
+    });
+})();
+</script>
+}

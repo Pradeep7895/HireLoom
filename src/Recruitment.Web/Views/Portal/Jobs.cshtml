@@ -1,0 +1,236 @@
+@model IReadOnlyList<Recruitment.Application.DTOs.JobMatchPreviewDto>
+@{
+    ViewData["Title"] = "Open Jobs";
+    var hasProfile = Model.Any(m => m.HasProfile);
+    var savedCount = Model.Count(m => m.IsSaved);
+    string ScoreColor(double s) => s >= 85 ? "#107C10" : s >= 70 ? "#0078D4" : s >= 50 ? "#FFB900" : "#D13438";
+}
+
+<div class="ira-page-header">
+    <div>
+        <h1 class="ira-page-title h3"><i class="fa-solid fa-magnifying-glass text-primary me-2"></i>Open Roles</h1>
+        <p class="ira-page-subtitle">@Model.Count open role(s) available@(hasProfile ? " · ranked by your AI skill match." : ".")</p>
+    </div>
+    @if (Model.Count > 0)
+    {
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            <input id="jobSearch" class="form-control form-control-sm" style="width:220px" placeholder="Search title, dept, or skill…" />
+            @if (hasProfile)
+            {
+                <button id="sortBestBtn" type="button" class="btn btn-primary btn-sm" data-mode="best">
+                    <i class="fa-solid fa-ranking-star me-1"></i>Best Matches
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@if (!hasProfile && Model.Count > 0)
+{
+    <div class="alert alert-info d-flex justify-content-between align-items-center flex-wrap gap-2 ira-fade-in">
+        <div>
+            <i class="fa-solid fa-wand-magic-sparkles me-2"></i>
+            <strong>Unlock AI match badges, bookmarks &amp; one-click apply!</strong> Upload your resume or complete your profile first.
+        </div>
+        <a asp-controller="Resume" asp-action="Index" class="btn btn-primary btn-sm">Upload Resume</a>
+    </div>
+}
+
+@if (Model.Count > 0)
+{
+    <ul class="nav nav-pills mb-3" id="jobTabs">
+        <li class="nav-item">
+            <button type="button" class="nav-link active" data-tab="all">All Roles (@Model.Count)</button>
+        </li>
+        <li class="nav-item">
+            <button type="button" class="nav-link" data-tab="saved"><i class="fa-solid fa-heart text-danger me-1"></i>Saved Jobs (<span id="savedCountBadge">@savedCount</span>)</button>
+        </li>
+    </ul>
+}
+
+@if (Model.Count == 0)
+{
+    <div class="alert alert-info d-flex align-items-center gap-2"><i class="fa-solid fa-circle-info"></i>There are no open roles right now. Check back soon.</div>
+}
+else
+{
+    <div class="row g-3" id="jobsGrid">
+        @for (var i = 0; i < Model.Count; i++)
+        {
+            var m = Model[i];
+            var job = m.Job;
+            var searchText = $"{job.Title} {job.Department} {string.Join(" ", job.RequiredSkills)} {string.Join(" ", job.PreferredSkills)}".ToLowerInvariant();
+            <div class="col-md-6 job-card-item"
+                 data-index="@i"
+                 data-score="@(m.FitScore?.ToString("0.##") ?? "-1")"
+                 data-search="@searchText"
+                 data-saved="@(m.IsSaved ? "true" : "false")">
+                <div class="card h-100 ira-card-hover ira-fade-in">
+                    <div class="card-body d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                            <div>
+                                <h5 class="card-title mb-0">@job.Title</h5>
+                                @if (!string.IsNullOrWhiteSpace(job.Department))
+                                {
+                                    <p class="text-muted small mb-0">@job.Department</p>
+                                }
+                            </div>
+                            <div class="d-flex align-items-start gap-2 flex-shrink-0">
+                                @if (m.HasProfile && m.FitScore is { } score)
+                                {
+                                    <div class="text-end">
+                                        <span class="score-pill d-inline-block" style="background:@ScoreColor(score)">@score.ToString("0")% Match</span>
+                                        @if (m.Recommendation is { } rec) { <div class="small text-muted mt-1">@rec</div> }
+                                    </div>
+                                }
+                                @if (m.HasProfile)
+                                {
+                                    <button type="button" class="btn btn-sm btn-light border bookmark-btn"
+                                            title="@(m.IsSaved ? "Remove bookmark" : "Save job")"
+                                            data-job-id="@job.Id"
+                                            data-saved="@(m.IsSaved ? "true" : "false")">
+                                        <i class="@(m.IsSaved ? "fa-solid fa-heart text-danger" : "fa-regular fa-heart text-muted")"></i>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        <p class="mb-2 mt-2"><span class="badge bg-light text-dark border"><i class="fa-solid fa-briefcase me-1"></i>@job.MinYearsExperience.ToString("0.#")+ yrs</span></p>
+
+                        @if (m.HasProfile)
+                        {
+                            <div class="mb-2">
+                                <div class="text-muted small mb-1 fw-semibold">Matched skills (@m.MatchedSkills.Count)</div>
+                                @foreach (var skill in m.MatchedSkills)
+                                {
+                                    <span class="badge bg-success me-1 mb-1"><i class="fa-solid fa-check me-1"></i>@skill</span>
+                                }
+                                @if (m.MatchedSkills.Count == 0) { <span class="text-muted small">None matched yet</span> }
+                            </div>
+                            @if (m.MissingRequiredSkills.Count > 0 || m.MissingPreferredSkills.Count > 0)
+                            {
+                                <div class="mb-3">
+                                    <div class="text-muted small mb-1 fw-semibold">Missing skills</div>
+                                    @foreach (var skill in m.MissingRequiredSkills)
+                                    {
+                                        <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle me-1 mb-1" title="Required">@skill</span>
+                                    }
+                                    @foreach (var skill in m.MissingPreferredSkills)
+                                    {
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1 mb-1" title="Preferred">@skill</span>
+                                    }
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="mb-3">
+                                @foreach (var skill in job.RequiredSkills) { <span class="badge bg-primary me-1 mb-1">@skill</span> }
+                                @foreach (var skill in job.PreferredSkills) { <span class="badge bg-info text-dark me-1 mb-1">@skill</span> }
+                            </div>
+                        }
+
+                        <div class="mt-auto pt-2 border-top d-flex gap-2 flex-wrap">
+                            @if (m.HasApplied)
+                            {
+                                <a asp-controller="Portal" asp-action="Applications" class="btn btn-success btn-sm">
+                                    <i class="fa-solid fa-circle-check me-1"></i>@m.ApplicationStatus
+                                </a>
+                            }
+                            else if (m.HasProfile)
+                            {
+                                <form asp-controller="Portal" asp-action="Apply" method="post" class="d-inline" data-ira-spinner>
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="jobId" value="@job.Id" />
+                                    <button type="submit" class="btn btn-primary btn-sm" data-loading-text="Applying…">
+                                        <i class="fa-solid fa-paper-plane me-1"></i>Apply Now
+                                    </button>
+                                </form>
+                            }
+                            @if (m.HasProfile)
+                            {
+                                <a asp-controller="Portal" asp-action="Coach" asp-route-jobId="@job.Id" class="btn btn-outline-primary btn-sm">
+                                    <i class="fa-solid fa-wand-magic-sparkles me-1"></i>Improve Resume &amp; Practice
+                                </a>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+    <div id="noSavedMsg" class="alert alert-light border d-none mt-3">
+        <i class="fa-regular fa-heart me-2 text-muted"></i>You haven't bookmarked any jobs yet. Click the heart icon on any role to save it here.
+    </div>
+}
+
+@section Scripts {
+<script>
+(() => {
+    const search = document.getElementById('jobSearch');
+    const grid = document.getElementById('jobsGrid');
+    const sortBtn = document.getElementById('sortBestBtn');
+    const noSavedMsg = document.getElementById('noSavedMsg');
+    const badge = document.getElementById('savedCountBadge');
+    if (!grid) return;
+
+    let currentTab = 'all';
+
+    function applyFilters() {
+        const q = (search?.value || '').trim().toLowerCase();
+        let visibleSaved = 0;
+        grid.querySelectorAll('.job-card-item').forEach(card => {
+            const matchSearch = card.dataset.search.includes(q);
+            const matchTab = currentTab === 'all' || card.dataset.saved === 'true';
+            card.style.display = (matchSearch && matchTab) ? '' : 'none';
+            if (card.dataset.saved === 'true' && matchSearch) visibleSaved++;
+        });
+        noSavedMsg?.classList.toggle('d-none', !(currentTab === 'saved' && visibleSaved === 0));
+    }
+
+    search?.addEventListener('input', applyFilters);
+
+    document.querySelectorAll('#jobTabs [data-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('#jobTabs .nav-link').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentTab = btn.dataset.tab;
+            applyFilters();
+        });
+    });
+
+    document.querySelectorAll('.bookmark-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const card = btn.closest('.job-card-item');
+            const save = btn.dataset.saved !== 'true';
+            const res = await fetch(`/Portal/ToggleSaveJob?jobId=${encodeURIComponent(btn.dataset.jobId)}&save=${save}`, { method: 'POST' });
+            if (!res.ok) return;
+            btn.dataset.saved = save ? 'true' : 'false';
+            card.dataset.saved = save ? 'true' : 'false';
+            btn.title = save ? 'Remove bookmark' : 'Save job';
+            btn.querySelector('i').className = save ? 'fa-solid fa-heart text-danger' : 'fa-regular fa-heart text-muted';
+            if (badge) badge.textContent = grid.querySelectorAll('.job-card-item[data-saved="true"]').length;
+            applyFilters();
+        });
+    });
+
+    sortBtn?.addEventListener('click', () => {
+        const mode = sortBtn.dataset.mode === 'best' ? 'default' : 'best';
+        sortBtn.dataset.mode = mode;
+        const items = [...grid.querySelectorAll('.job-card-item')];
+        if (mode === 'best') {
+            items.sort((a, b) => parseFloat(b.dataset.score) - parseFloat(a.dataset.score));
+            sortBtn.classList.add('btn-primary');
+            sortBtn.classList.remove('btn-outline-primary');
+            sortBtn.innerHTML = '<i class="fa-solid fa-ranking-star me-1"></i>Best Matches';
+        } else {
+            items.sort((a, b) => parseInt(a.dataset.index) - parseInt(b.dataset.index));
+            sortBtn.classList.remove('btn-primary');
+            sortBtn.classList.add('btn-outline-primary');
+            sortBtn.innerHTML = '<i class="fa-solid fa-arrow-down-wide-short me-1"></i>Sort: Best Match';
+        }
+        items.forEach(i => grid.appendChild(i));
+    });
+})();
+</script>
+}

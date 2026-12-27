@@ -1,0 +1,111 @@
+@{
+    ViewData["Title"] = "My Portal";
+    var notifications = ViewBag.Notifications as IReadOnlyList<NotificationItemDto> ?? Array.Empty<NotificationItemDto>();
+    var profile = ViewBag.Profile as CandidateDto;
+
+    string IconFor(string kind) => kind switch
+    {
+        "Match" => "fa-solid fa-bolt text-success",
+        "Application" => "fa-solid fa-list-check text-primary",
+        _ => "fa-regular fa-file-lines text-secondary"
+    };
+}
+
+<div class="p-4 mb-4 rounded-4 border ira-fade-in" style="background:var(--ira-accent-soft);border-color:rgba(245,158,11,.35)!important">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+            <h1 class="h2 fw-bold mb-1">
+                Welcome, @User.Identity?.Name
+                @if (profile?.JobPreferences?.OpenToWork == true)
+                {
+                    <span class="badge bg-success ms-2 fs-6 align-middle"><span class="ira-live-dot me-1" style="width:6px;height:6px;background:#fff"></span>Open to Work</span>
+                }
+            </h1>
+            <p class="text-muted mb-0">Upload your resume, polish your profile, bookmark jobs, track applications, and prep with your AI Career Coach.</p>
+        </div>
+        @if (profile?.Completeness is { } comp)
+        {
+            <div class="ira-gauge" style="--pct:@comp.Score;--gauge-color:#f59e0b;width:76px;height:76px">
+                <span class="ira-gauge-value">@comp.Score%</span>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+        <div class="card h-100 ira-card-hover ira-fade-in">
+            <div class="card-body text-center d-flex flex-column">
+                <div class="ira-stat-icon mx-auto mb-2" style="background:#2e261f;color:#f59e0b;width:46px;height:46px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center"><i class="fa-solid fa-file-arrow-up"></i></div>
+                <h6 class="card-title mt-2 fw-bold">Smart Resumes</h6>
+                <p class="card-text text-muted small">Upload versions, preview PDFs, and keep one profile.</p>
+                <a asp-controller="Resume" asp-action="Index" class="btn btn-primary btn-sm mt-auto">Manage</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card h-100 ira-card-hover ira-fade-in">
+            <div class="card-body text-center d-flex flex-column">
+                <div class="ira-stat-icon mx-auto mb-2" style="background:#f59e0b;color:#141210;width:46px;height:46px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center"><i class="fa-solid fa-id-card"></i></div>
+                <h6 class="card-title mt-2 fw-bold">My Profile</h6>
+                <p class="card-text text-muted small">Edit skills, social links, preferences &amp; history.</p>
+                <a asp-controller="Portal" asp-action="Profile" class="btn btn-primary btn-sm mt-auto">Open Profile</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card h-100 ira-card-hover ira-fade-in">
+            <div class="card-body text-center d-flex flex-column">
+                <div class="ira-stat-icon mx-auto mb-2" style="background:#22c55e;color:#0b1a10;width:46px;height:46px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center"><i class="fa-solid fa-magnifying-glass"></i></div>
+                <h6 class="card-title mt-2 fw-bold">Browse &amp; Save Jobs</h6>
+                <p class="card-text text-muted small">See live match badges, bookmark, and apply.</p>
+                <a asp-controller="Portal" asp-action="Jobs" class="btn btn-primary btn-sm mt-auto">Explore Jobs</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card h-100 ira-card-hover ira-fade-in">
+            <div class="card-body text-center d-flex flex-column">
+                <div class="ira-stat-icon mx-auto mb-2" style="background:#ea580c;color:#fff;width:46px;height:46px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+                <h6 class="card-title mt-2 fw-bold">AI Career Coach</h6>
+                <p class="card-text text-muted small">ATS resume tips, roadmap &amp; mock interviews.</p>
+                <a asp-controller="Portal" asp-action="Coach" class="btn btn-primary btn-sm mt-auto">Start Coaching</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Live Activity & Notification Feed -->
+<div class="card ira-fade-in">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-semibold"><i class="fa-regular fa-bell text-primary me-2"></i>Activity &amp; Notifications</span>
+        <span class="badge bg-primary-subtle text-primary-emphasis">@notifications.Count</span>
+    </div>
+    <div class="card-body">
+        @if (notifications.Count == 0)
+        {
+            <p class="text-muted small mb-0">No activity yet. Upload a resume or apply to a role to see real-time alerts here.</p>
+        }
+        else
+        {
+            <ul class="list-group list-group-flush">
+                @foreach (var n in notifications.Take(8))
+                {
+                    <li class="list-group-item px-0 d-flex justify-content-between align-items-start gap-3">
+                        <div class="d-flex gap-2">
+                            <i class="@IconFor(n.Kind) mt-1"></i>
+                            <div>
+                                <div class="fw-medium small">@n.Message</div>
+                                <div class="text-muted" style="font-size:.75rem">@n.TimestampUtc.ToLocalTime().ToString("g")</div>
+                            </div>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(n.LinkUrl))
+                        {
+                            <a href="@n.LinkUrl" class="btn btn-outline-secondary btn-sm py-0 px-2 flex-shrink-0">View</a>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+</div>

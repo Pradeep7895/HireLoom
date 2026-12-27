@@ -1,0 +1,46 @@
+@model JobDescriptionDto
+@{
+    ViewData["Title"] = "Edit Job Description";
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title">Edit Job Description</h2>
+        <p class="ira-page-subtitle">Updating this role refreshes its RAG search embedding automatically.</p>
+    </div>
+    <span class="badge @(Model.IsOpen ? "bg-success" : "bg-secondary") align-self-center fs-6">@(Model.IsOpen ? "Open" : "Closed")</span>
+</div>
+
+<div class="card p-4 ira-fade-in">
+    <form asp-action="Edit" asp-route-id="@Model.Id" method="post" data-ira-spinner>
+        @Html.AntiForgeryToken()
+        <div class="row g-3">
+            <div class="col-md-8">
+                <label class="form-label">Title</label>
+                <input name="title" class="form-control" value="@Model.Title" required />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Department</label>
+                <input name="department" class="form-control" value="@Model.Department" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Minimum Years of Experience</label>
+                <input name="minYearsExperience" type="number" step="0.5" value="@Model.MinYearsExperience" class="form-control" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Required Skills (comma-separated)</label>
+                <input name="requiredSkills" class="form-control" value="@string.Join(", ", Model.RequiredSkills)" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Preferred Skills (comma-separated)</label>
+                <input name="preferredSkills" class="form-control" value="@string.Join(", ", Model.PreferredSkills)" />
+            </div>
+            <div class="col-12">
+                <label class="form-label">Job Description Text</label>
+                <textarea name="rawText" rows="8" class="form-control" required>@Model.RawText</textarea>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary mt-3" data-loading-text="Saving…"><i class="fa-solid fa-floppy-disk me-1"></i>Save Changes</button>
+        <a class="btn btn-link mt-3" asp-action="Index">Cancel</a>
+    </form>
+</div>

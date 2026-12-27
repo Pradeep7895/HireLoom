@@ -1,0 +1,145 @@
+@model IReadOnlyList<Recruitment.Application.DTOs.JobApplicationDto>
+@using Recruitment.Domain.Enums
+@{
+    ViewData["Title"] = "My Applications";
+    var stages = new[] { ApplicationStatus.Applied, ApplicationStatus.Screening, ApplicationStatus.Shortlisted, ApplicationStatus.Interview, ApplicationStatus.Offer };
+    string ScoreColor(double s) => s >= 85 ? "#107C10" : s >= 70 ? "#0078D4" : s >= 50 ? "#FFB900" : "#D13438";
+}
+
+<div class="ira-page-header">
+    <div>
+        <h1 class="ira-page-title h3"><i class="fa-solid fa-list-check text-primary me-2"></i>My Applications</h1>
+        <p class="ira-page-subtitle">Track every role you applied to in real time as recruiters review your application.</p>
+    </div>
+    <a asp-controller="Portal" asp-action="Jobs" class="btn btn-primary btn-sm">
+        <i class="fa-solid fa-magnifying-glass me-1"></i>Browse Open Roles
+    </a>
+</div>
+
+@if (Model.Count == 0)
+{
+    <div class="card border-0 bg-white ira-fade-in">
+        <div class="card-body text-center py-5">
+            <div class="ira-stat-icon mx-auto mb-3" style="background:var(--ira-primary)"><i class="fa-solid fa-paper-plane"></i></div>
+            <h5 class="mb-2">No applications yet</h5>
+            <p class="text-muted mb-3">Visit Open Roles and apply with one click—your hiring pipeline tracker will appear here.</p>
+            <a asp-controller="Portal" asp-action="Jobs" class="btn btn-primary">Explore Open Jobs</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="d-flex flex-column gap-3">
+        @foreach (var app in Model)
+        {
+            var isRejected = app.Status == ApplicationStatus.Rejected;
+            var currentIdx = Array.IndexOf(stages, app.Status);
+            <div class="card ira-fade-in">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+                        <div>
+                            <h5 class="mb-1">@app.JobTitle</h5>
+                            <div class="text-muted small">
+                                Applied @app.CreatedAtUtc.ToLocalTime().ToString("g") · Last updated @app.UpdatedAtUtc.ToLocalTime().ToString("g")
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="score-pill" style="background:@ScoreColor(app.FitScore)">@app.FitScore.ToString("0")% Fit</span>
+                            <span class="badge @(isRejected ? "bg-danger" : app.Status == ApplicationStatus.Offer ? "bg-success" : "bg-primary") px-2 py-2">@app.Status</span>
+                        </div>
+                    </div>
+
+                    <!-- Visual Pipeline Stepper -->
+                    <div class="d-flex align-items-center justify-content-between gap-1 mb-3 flex-wrap">
+                        @for (var i = 0; i < stages.Length; i++)
+                        {
+                            var done = !isRejected && i <= currentIdx;
+                            var active = !isRejected && i == currentIdx;
+                            <div class="text-center flex-fill" style="min-width:90px">
+                                <div class="rounded-circle mx-auto mb-1 d-flex align-items-center justify-content-center fw-bold"
+                                     style="width:32px;height:32px;font-size:.82rem;background:@(done ? "var(--ira-primary)" : "#E9ECEF");color:@(done ? "#fff" : "#6C757D");@(active ? "box-shadow:0 0 0 4px rgba(0,120,212,.22);" : "")">
+                                    @if (done && !active) { <i class="fa-solid fa-check"></i> } else { @(i + 1) }
+                                </div>
+                                <div class="small @(active ? "fw-bold text-primary" : done ? "text-dark" : "text-muted")">@stages[i]</div>
+                            </div>
+                            @if (i < stages.Length - 1)
+                            {
+                                <div class="flex-grow-1 d-none d-md-block" style="height:3px;background:@(!isRejected && i < currentIdx ? "var(--ira-primary)" : "#E9ECEF");margin-bottom:20px"></div>
+                            }
+                        }
+                    </div>
+
+                    @if (app.ScheduledInterview is { } iv)
+                    {
+                        var isLink = !string.IsNullOrWhiteSpace(iv.LocationOrLink)
+                            && (iv.LocationOrLink.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                                || iv.LocationOrLink.StartsWith("http://", StringComparison.OrdinalIgnoreCase));
+                        <div class="border border-warning-subtle rounded-3 p-3 mb-2" style="background:var(--ira-accent-soft)">
+                            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                                <div>
+                                    <div class="fw-semibold mb-1">
+                                        <i class="fa-regular fa-calendar-check text-primary me-1"></i>
+                                        Upcoming Interview · <span class="badge bg-warning text-dark">@iv.Format</span>
+                                    </div>
+                                    <div class="small">
+                                        <strong>@iv.ScheduledAtUtc.ToLocalTime().ToString("dddd, MMM d, yyyy · h:mm tt")</strong>
+                                        <span class="text-muted">(@iv.DurationMinutes min)</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(iv.InterviewerName))
+                                    {
+                                        <div class="small text-muted mt-1"><i class="fa-regular fa-user me-1"></i>Interviewer: @iv.InterviewerName</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(iv.LocationOrLink) && !isLink)
+                                    {
+                                        <div class="small text-muted mt-1"><i class="fa-solid fa-location-dot me-1"></i>@iv.LocationOrLink</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(iv.Notes))
+                                    {
+                                        <div class="small mt-1">@iv.Notes</div>
+                                    }
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    @if (isLink)
+                                    {
+                                        <a href="@iv.LocationOrLink" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">
+                                            <i class="fa-solid fa-video me-1"></i>Join Meeting
+                                        </a>
+                                    }
+                                    <a asp-controller="Portal" asp-action="InterviewIcs" asp-route-id="@app.Id" class="btn btn-sm btn-outline-primary">
+                                        <i class="fa-regular fa-calendar-plus me-1"></i>Download .ics Invite
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    @if (isRejected)
+                    {
+                        <div class="alert alert-danger py-2 px-3 small mb-2">
+                            <i class="fa-solid fa-circle-xmark me-1"></i>This application was not selected to move forward. Keep building your skills in the <a asp-controller="Portal" asp-action="Coach" asp-route-jobId="@app.JobDescriptionId">AI Career Coach</a>!
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(app.RecruiterNotes))
+                    {
+                        <div class="bg-light border rounded p-2 small mb-2">
+                            <strong>Recruiter note:</strong> @app.RecruiterNotes
+                        </div>
+                    }
+
+                    <details class="small">
+                        <summary class="text-muted" style="cursor:pointer">Status history (@app.StatusHistory.Count)</summary>
+                        <ul class="mt-2 mb-0">
+                            @foreach (var h in app.StatusHistory.OrderByDescending(x => x.ChangedAtUtc))
+                            {
+                                <li>
+                                    <strong>@h.Status</strong> · @h.ChangedAtUtc.ToLocalTime().ToString("g")
+                                    <span class="text-muted">(@h.ChangedBy)</span>
+                                    @if (!string.IsNullOrWhiteSpace(h.Note)) { <span>— @h.Note</span> }
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                </div>
+            </div>
+        }
+    </div>
+}

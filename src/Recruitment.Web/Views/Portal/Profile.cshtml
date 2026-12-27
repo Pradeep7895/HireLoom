@@ -1,0 +1,641 @@
+@model Recruitment.Application.DTOs.CandidateDto
+@using Recruitment.Domain.Enums
+@using System.Text.Json
+@using System.Text.Json.Serialization
+@{
+    ViewData["Title"] = "My Profile";
+    var resumes = ViewBag.Resumes as IReadOnlyList<ResumeVersionDto> ?? Array.Empty<ResumeVersionDto>();
+    var notifications = ViewBag.Notifications as IReadOnlyList<NotificationItemDto> ?? Array.Empty<NotificationItemDto>();
+    var startEditing = ViewBag.StartEditing as bool? ?? false;
+    var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    string ProgressColor(int s) => s >= 80 ? "var(--ira-success)" : s >= 50 ? "var(--ira-primary)" : "var(--ira-warning)";
+    string ProfBadge(SkillProficiency p) => p switch
+    {
+        SkillProficiency.Expert => "bg-success-subtle text-success-emphasis border-success-subtle",
+        SkillProficiency.Beginner => "bg-warning-subtle text-warning-emphasis border-warning-subtle",
+        _ => "bg-primary-subtle text-primary-emphasis border-primary-subtle"
+    };
+}
+
+<div class="ira-page-header">
+    <div>
+        <h1 class="ira-page-title h3"><i class="fa-solid fa-id-card text-primary me-2"></i>My Profile</h1>
+        <p class="ira-page-subtitle">Manage your skills, social links, job preferences, activity feed, and privacy controls.</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button id="toggleEditBtn" type="button" class="btn btn-primary btn-sm">
+            <i class="fa-solid fa-pen-to-square me-1"></i>@(Model is null ? "Build Profile Manually" : "Edit Profile")
+        </button>
+        @if (Model?.LatestResumeId is { } rid)
+        {
+            <a asp-controller="Portal" asp-action="Resume" asp-route-id="@rid" asp-route-inline="true" target="_blank" class="btn btn-outline-secondary btn-sm">
+                <i class="fa-regular fa-eye me-1"></i>Preview Resume
+            </a>
+            <a asp-controller="Portal" asp-action="Resume" asp-route-id="@rid" class="btn btn-outline-secondary btn-sm">
+                <i class="fa-solid fa-download me-1"></i>Download
+            </a>
+        }
+        <a asp-controller="Resume" asp-action="Index" class="btn btn-outline-primary btn-sm">
+            <i class="fa-solid fa-file-arrow-up me-1"></i>Resumes (@resumes.Count)
+        </a>
+    </div>
+</div>
+
+<!-- Inline Profile Editor Panel -->
+<div id="editPanel" class="card mb-4 border-primary ira-fade-in @(startEditing ? "" : "d-none")">
+    <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold"><i class="fa-solid fa-pen-nib me-2"></i>Edit Your Profile, Links &amp; Preferences</span>
+        <button id="closeEditBtn" type="button" class="btn-close btn-close-white"></button>
+    </div>
+    <div class="card-body">
+        <div id="editAlert" class="alert d-none mb-3"></div>
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <label class="form-label small fw-semibold">Full Name *</label>
+                <input id="edName" class="form-control form-control-sm" value="@(Model?.FullName ?? User.Identity?.Name)" required />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small fw-semibold">Headline / Bio</label>
+                <input id="edHeadline" class="form-control form-control-sm" placeholder="e.g. Senior .NET & Cloud Engineer" value="@Model?.Headline" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold">Email</label>
+                <input id="edEmail" type="email" class="form-control form-control-sm" value="@Model?.Email" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold">Phone</label>
+                <input id="edPhone" class="form-control form-control-sm" value="@Model?.Phone" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold">Location</label>
+                <input id="edLocation" class="form-control form-control-sm" value="@Model?.Location" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Years Exp</label>
+                <input id="edYears" type="number" step="0.5" min="0" class="form-control form-control-sm" value="@(Model?.TotalYearsExperience ?? 0)" />
+            </div>
+        </div>
+
+        <!-- Social / Portfolio Links -->
+        <h6 class="text-muted text-uppercase small mb-2"><i class="fa-solid fa-link me-1"></i>Social &amp; Portfolio Links</h6>
+        <div class="row g-2 mb-4">
+            <div class="col-md-4">
+                <label class="form-label small mb-1"><i class="fa-brands fa-github me-1"></i>GitHub URL</label>
+                <input id="edGitHub" type="url" class="form-control form-control-sm" placeholder="https://github.com/username" value="@Model?.SocialLinks?.GitHubUrl" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-1"><i class="fa-brands fa-linkedin me-1 text-primary"></i>LinkedIn URL</label>
+                <input id="edLinkedIn" type="url" class="form-control form-control-sm" placeholder="https://linkedin.com/in/username" value="@Model?.SocialLinks?.LinkedInUrl" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-1"><i class="fa-solid fa-globe me-1"></i>Portfolio URL</label>
+                <input id="edPortfolio" type="url" class="form-control form-control-sm" placeholder="https://yoursite.dev" value="@Model?.SocialLinks?.PortfolioUrl" />
+            </div>
+        </div>
+
+        <!-- Job Preferences -->
+        <h6 class="text-muted text-uppercase small mb-2"><i class="fa-solid fa-sliders me-1"></i>Job Preferences</h6>
+        <div class="row g-2 mb-4 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small mb-1">Work Mode</label>
+                <select id="edWorkMode" class="form-select form-select-sm">
+                    <option value="">Any</option>
+                    @foreach (var wm in Enum.GetValues<WorkMode>())
+                    {
+                        <option value="@wm" selected="@(Model?.JobPreferences?.PreferredWorkMode == wm)">@wm</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Target Roles</label>
+                <input id="edTargetRoles" class="form-control form-control-sm" placeholder="Backend, Cloud Architect" value="@Model?.JobPreferences?.TargetRoles" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Preferred Locations</label>
+                <input id="edPrefLocs" class="form-control form-control-sm" placeholder="Remote, Bengaluru, Pune" value="@Model?.JobPreferences?.PreferredLocations" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1">Notice Period</label>
+                <input id="edNotice" class="form-control form-control-sm" placeholder="30 days" value="@Model?.JobPreferences?.NoticePeriod" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1">Expected Salary</label>
+                <input id="edSalary" class="form-control form-control-sm" placeholder="20-28 LPA" value="@Model?.JobPreferences?.ExpectedSalaryRange" />
+            </div>
+            <div class="col-12 mt-2">
+                <div class="form-check form-switch">
+                    <input id="edOpenToWork" class="form-check-input" type="checkbox" checked="@(Model?.JobPreferences?.OpenToWork == true)" />
+                    <label class="form-check-label small fw-semibold" for="edOpenToWork">Open to Work — show badge to recruiters</label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Skill Chips Editor -->
+        <h6 class="text-muted text-uppercase small mb-2">Skills &amp; Proficiency</h6>
+        <div class="row g-2 mb-2 align-items-end">
+            <div class="col-md-4"><input id="newSkillName" class="form-control form-control-sm" placeholder="Add a skill (e.g. Docker)" /></div>
+            <div class="col-md-3">
+                <select id="newSkillCat" class="form-select form-select-sm">
+                    @foreach (var cat in Enum.GetNames<SkillCategory>()) { <option value="@cat">@cat</option> }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select id="newSkillProf" class="form-select form-select-sm">
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate" selected>Intermediate</option>
+                    <option value="Expert">Expert</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button id="addSkillBtn" type="button" class="btn btn-outline-primary btn-sm w-100"><i class="fa-solid fa-plus me-1"></i>Add</button>
+            </div>
+        </div>
+        <div id="skillChipsEditor" class="d-flex flex-wrap gap-2 mb-4 p-2 bg-light rounded border"></div>
+
+        <!-- Experience CRUD -->
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="text-muted text-uppercase small mb-0">Experience</h6>
+            <button id="addExpBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-plus me-1"></i>Add Role</button>
+        </div>
+        <div id="expEditor" class="mb-4"></div>
+
+        <!-- Education CRUD -->
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="text-muted text-uppercase small mb-0">Education</h6>
+            <button id="addEduBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-plus me-1"></i>Add Education</button>
+        </div>
+        <div id="eduEditor" class="mb-4"></div>
+
+        <!-- Certifications CRUD -->
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="text-muted text-uppercase small mb-0">Certifications</h6>
+            <button id="addCertBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-plus me-1"></i>Add Certification</button>
+        </div>
+        <div id="certEditor" class="mb-4"></div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <button id="cancelEditBtn" type="button" class="btn btn-light btn-sm">Cancel</button>
+            <button id="saveProfileBtn" type="button" class="btn btn-success btn-sm">
+                <i class="fa-solid fa-floppy-disk me-1"></i>Save Profile
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (Model is null)
+{
+    <div class="card border-0 bg-white ira-fade-in mb-4">
+        <div class="card-body text-center py-5">
+            <div class="ira-stat-icon mx-auto mb-3" style="background:var(--ira-primary)"><i class="fa-solid fa-file-arrow-up"></i></div>
+            <h5 class="mb-2">No profile created yet</h5>
+            <p class="text-muted mb-3">Upload your resume for instant AI parsing, or click <strong>Build Profile Manually</strong> above.</p>
+            <a asp-controller="Resume" asp-action="Index" class="btn btn-primary"><i class="fa-solid fa-file-arrow-up me-1"></i>Upload Resume</a>
+        </div>
+    </div>
+}
+else
+{
+    var completeness = Model.Completeness;
+    var prefs = Model.JobPreferences;
+    var links = Model.SocialLinks;
+    var hasAnyLink = !string.IsNullOrWhiteSpace(links?.GitHubUrl) || !string.IsNullOrWhiteSpace(links?.LinkedInUrl) || !string.IsNullOrWhiteSpace(links?.PortfolioUrl);
+    var skillGroups = (Model.SkillDetails.Count > 0
+            ? Model.SkillDetails
+            : Model.Skills.Select(s => new CandidateSkillDto(s, SkillCategory.Technical, null)))
+        .GroupBy(s => s.Category)
+        .OrderBy(g => g.Key)
+        .ToList();
+
+    <div class="row g-3">
+        <div class="col-lg-8">
+            <!-- Hero Card + Social Icons + Open to Work -->
+            <div class="card ira-fade-in mb-3">
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-3 flex-wrap">
+                        <span class="ira-user-avatar" style="width:68px;height:68px;flex:0 0 68px;font-size:1.75rem;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#141210">
+                            @Model.FullName.Substring(0, 1).ToUpperInvariant()
+                        </span>
+                        <div class="flex-grow-1">
+                            <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                <h3 class="mb-0">@Model.FullName</h3>
+                                @if (prefs?.OpenToWork == true)
+                                {
+                                    <span class="badge bg-success"><i class="fa-solid fa-circle-dot me-1"></i>Open to Work</span>
+                                }
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(Model.Headline))
+                            {
+                                <p class="text-muted mb-2">@Model.Headline</p>
+                            }
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                @if (!string.IsNullOrWhiteSpace(Model.Email))
+                                {
+                                    <span class="badge bg-light text-dark border py-2 px-2"><i class="fa-regular fa-envelope text-primary me-1"></i>@Model.Email</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(Model.Phone))
+                                {
+                                    <span class="badge bg-light text-dark border py-2 px-2"><i class="fa-solid fa-phone text-success me-1"></i>@Model.Phone</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(Model.Location))
+                                {
+                                    <span class="badge bg-light text-dark border py-2 px-2"><i class="fa-solid fa-location-dot text-danger me-1"></i>@Model.Location</span>
+                                }
+                                <span class="badge bg-primary-subtle text-primary-emphasis border py-2 px-2">
+                                    <i class="fa-solid fa-briefcase me-1"></i>@Model.TotalYearsExperience.ToString("0.#") yrs experience
+                                </span>
+                            </div>
+                            @if (hasAnyLink)
+                            {
+                                <div class="d-flex flex-wrap gap-2">
+                                    @if (!string.IsNullOrWhiteSpace(links?.GitHubUrl))
+                                    {
+                                        <a href="@links.GitHubUrl" target="_blank" rel="noopener" class="btn btn-outline-dark btn-sm py-0 px-2"><i class="fa-brands fa-github me-1"></i>GitHub</a>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(links?.LinkedInUrl))
+                                    {
+                                        <a href="@links.LinkedInUrl" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="fa-brands fa-linkedin me-1"></i>LinkedIn</a>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(links?.PortfolioUrl))
+                                    {
+                                        <a href="@links.PortfolioUrl" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm py-0 px-2"><i class="fa-solid fa-globe me-1"></i>Portfolio</a>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Job Preferences Card -->
+            <div class="card ira-fade-in mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="card-title mb-0"><i class="fa-solid fa-sliders text-primary me-2"></i>Job Preferences</h5>
+                        <span class="badge @(prefs?.OpenToWork == true ? "bg-success" : "bg-secondary-subtle text-secondary-emphasis")">
+                            @(prefs?.OpenToWork == true ? "Open to Work" : "Not actively looking")
+                        </span>
+                    </div>
+                    <div class="row g-3 small">
+                        <div class="col-md-4"><div class="text-muted">Work Mode</div><div class="fw-semibold">@(prefs?.PreferredWorkMode?.ToString() ?? "Any")</div></div>
+                        <div class="col-md-4"><div class="text-muted">Notice Period</div><div class="fw-semibold">@(prefs?.NoticePeriod ?? "—")</div></div>
+                        <div class="col-md-4"><div class="text-muted">Expected Salary</div><div class="fw-semibold">@(prefs?.ExpectedSalaryRange ?? "—")</div></div>
+                        <div class="col-md-6"><div class="text-muted">Target Roles</div><div class="fw-semibold">@(prefs?.TargetRoles ?? "—")</div></div>
+                        <div class="col-md-6"><div class="text-muted">Preferred Locations</div><div class="fw-semibold">@(prefs?.PreferredLocations ?? "—")</div></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grouped Skills -->
+            <div class="card ira-fade-in mb-3">
+                <div class="card-body">
+                    <h5 class="card-title mb-3"><i class="fa-solid fa-layer-group text-primary me-2"></i>Skills &amp; Proficiency</h5>
+                    @if (skillGroups.Count == 0)
+                    {
+                        <p class="text-muted small mb-0">No skills added yet.</p>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-column gap-3">
+                            @foreach (var group in skillGroups)
+                            {
+                                <div>
+                                    <div class="text-muted small text-uppercase fw-semibold mb-1">@group.Key</div>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @foreach (var skill in group)
+                                        {
+                                            <span class="badge border @ProfBadge(skill.Proficiency) px-2 py-1">
+                                                @skill.Name <span class="opacity-75 ms-1">· @skill.Proficiency</span>
+                                            </span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Experience Timeline -->
+            <div class="card ira-fade-in mb-3">
+                <div class="card-body">
+                    <h5 class="card-title mb-3"><i class="fa-solid fa-timeline text-primary me-2"></i>Experience Timeline</h5>
+                    @if (Model.Experiences.Count == 0)
+                    {
+                        <p class="text-muted small mb-0">No work history added yet.</p>
+                    }
+                    else
+                    {
+                        <div class="ira-timeline mt-2">
+                            @foreach (var exp in Model.Experiences)
+                            {
+                                <div class="ira-timeline-item">
+                                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-1">
+                                        <div>
+                                            <div class="fw-semibold">@exp.Role</div>
+                                            <div class="text-muted small"><i class="fa-regular fa-building me-1"></i>@exp.Company</div>
+                                        </div>
+                                        <span class="badge bg-light text-dark border">@exp.Years.ToString("0.#") yr@(exp.Years == 1 ? "" : "s")</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(exp.Description)) { <p class="small text-muted mt-1 mb-0">@exp.Description</p> }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Education & Certifications -->
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <div class="card h-100 ira-fade-in">
+                        <div class="card-body">
+                            <h5 class="card-title mb-3"><i class="fa-solid fa-graduation-cap text-primary me-2"></i>Education</h5>
+                            @if (Model.Education.Count == 0) { <p class="text-muted small mb-0">No education entries yet.</p> }
+                            else
+                            {
+                                @foreach (var ed in Model.Education)
+                                {
+                                    <div class="border-start border-3 border-primary ps-3 mb-3">
+                                        <div class="fw-semibold">@ed.Degree</div>
+                                        @if (!string.IsNullOrWhiteSpace(ed.FieldOfStudy)) { <div class="small">@ed.FieldOfStudy</div> }
+                                        <div class="text-muted small">@ed.Institution@(ed.GraduationYear is { } gy ? $" · {gy}" : "")</div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card h-100 ira-fade-in">
+                        <div class="card-body">
+                            <h5 class="card-title mb-3"><i class="fa-solid fa-certificate text-success me-2"></i>Certifications</h5>
+                            @if (Model.Certifications.Count == 0) { <p class="text-muted small mb-0">No certifications yet.</p> }
+                            else
+                            {
+                                @foreach (var cert in Model.Certifications)
+                                {
+                                    <div class="border-start border-3 border-success ps-3 mb-3">
+                                        <div class="fw-semibold">@cert.Name</div>
+                                        <div class="text-muted small">@(cert.Issuer ?? "Verified Credential")@(cert.Year is { } cy ? $" · {cy}" : "")</div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            @if (completeness is not null)
+            {
+                <div class="card ira-fade-in mb-3">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h5 class="card-title mb-0"><i class="fa-solid fa-chart-pie text-primary me-2"></i>Profile Completeness</h5>
+                            <span class="fw-bold fs-5" style="color:@ProgressColor(completeness.Score)">@completeness.Score%</span>
+                        </div>
+                        <div class="progress mb-3" style="height:10px;border-radius:999px">
+                            <div class="progress-bar" style="width:@(completeness.Score)%;background:@ProgressColor(completeness.Score)"></div>
+                        </div>
+                        <ul class="list-group list-group-flush small">
+                            @foreach (var item in completeness.Items)
+                            {
+                                <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                                    <div class="d-flex align-items-center gap-2">
+                                        @if (item.Completed)
+                                        {
+                                            <i class="fa-solid fa-circle-check text-success"></i>
+                                            <span class="text-muted text-decoration-line-through">@item.Label</span>
+                                        }
+                                        else
+                                        {
+                                            <i class="fa-regular fa-circle text-muted"></i>
+                                            <a href="@item.ActionUrl" class="text-decoration-none fw-medium">@item.Label</a>
+                                        }
+                                    </div>
+                                    <span class="badge @(item.Completed ? "bg-success-subtle text-success-emphasis" : "bg-light text-dark border")">+@item.Weight%</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+            }
+
+            <!-- Activity & Notification Feed -->
+            <div class="card ira-fade-in mb-3">
+                <div class="card-body">
+                    <h6 class="card-title mb-2"><i class="fa-regular fa-bell text-primary me-1"></i>Activity &amp; Notifications</h6>
+                    @if (notifications.Count == 0)
+                    {
+                        <p class="text-muted small mb-0">No activity yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush small">
+                            @foreach (var n in notifications.Take(6))
+                            {
+                                <li class="list-group-item px-0">
+                                    <div class="fw-medium">@n.Message</div>
+                                    <div class="text-muted" style="font-size:.72rem">@n.TimestampUtc.ToLocalTime().ToString("g")</div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </div>
+
+            <!-- Resume Versions Card -->
+            <div class="card ira-fade-in mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="mb-0"><i class="fa-regular fa-file-lines text-primary me-1"></i>Resume Versions</h6>
+                        <a asp-controller="Resume" asp-action="Index" class="small">Manage</a>
+                    </div>
+                    @if (resumes.Count == 0)
+                    {
+                        <p class="text-muted small mb-0">No resume versions uploaded yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush small">
+                            @foreach (var rv in resumes.Take(4))
+                            {
+                                <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+                                    <div class="text-truncate">
+                                        <span class="fw-medium">@rv.FileName</span>
+                                        @if (rv.IsActive) { <span class="badge bg-success ms-1">Active</span> }
+                                        <div class="text-muted" style="font-size:.72rem">@rv.CreatedAtUtc.ToLocalTime().ToString("g")</div>
+                                    </div>
+                                    @if (!rv.IsActive)
+                                    {
+                                        <form asp-controller="Portal" asp-action="ActivateResume" asp-route-id="@rv.Id" method="post">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2">Use</button>
+                                        </form>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+<script>
+(() => {
+    const initial = @Html.Raw(JsonSerializer.Serialize(Model, jsonOptions));
+    const state = {
+        skills: (initial?.skillDetails || []).map(s => ({ name: s.name, category: s.category || 'Technical', proficiency: s.proficiency || 'Intermediate', yearsOfExperience: s.yearsOfExperience || null })),
+        experiences: (initial?.experiences || []).map(e => ({ company: e.company || '', role: e.role || '', years: e.years || 0, description: e.description || '' })),
+        education: (initial?.education || []).map(e => ({ institution: e.institution || '', degree: e.degree || '', fieldOfStudy: e.fieldOfStudy || '', graduationYear: e.graduationYear || '' })),
+        certifications: (initial?.certifications || []).map(c => ({ name: c.name || '', issuer: c.issuer || '', year: c.year || '' }))
+    };
+
+    const panel = document.getElementById('editPanel');
+    const esc = s => (s ?? '').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+    document.getElementById('toggleEditBtn')?.addEventListener('click', () => panel.classList.toggle('d-none'));
+    document.getElementById('closeEditBtn')?.addEventListener('click', () => panel.classList.add('d-none'));
+    document.getElementById('cancelEditBtn')?.addEventListener('click', () => panel.classList.add('d-none'));
+
+    function renderSkills() {
+        const host = document.getElementById('skillChipsEditor');
+        if (!state.skills.length) { host.innerHTML = '<span class="text-muted small">No skills yet.</span>'; return; }
+        host.innerHTML = state.skills.map((s, i) => `
+            <span class="badge bg-white text-dark border d-inline-flex align-items-center gap-1 py-1 px-2">
+                <strong>${esc(s.name)}</strong>
+                <span class="text-muted">(${esc(s.category)} · ${esc(s.proficiency)})</span>
+                <button type="button" class="btn-close btn-sm ms-1" style="font-size:.55rem" data-rm-skill="${i}"></button>
+            </span>`).join('');
+        host.querySelectorAll('[data-rm-skill]').forEach(b => b.addEventListener('click', () => {
+            state.skills.splice(Number(b.dataset.rmSkill), 1); renderSkills();
+        }));
+    }
+
+    document.getElementById('addSkillBtn')?.addEventListener('click', () => {
+        const name = document.getElementById('newSkillName').value.trim();
+        if (!name) return;
+        const idx = state.skills.findIndex(s => s.name.toLowerCase() === name.toLowerCase());
+        const item = { name, category: document.getElementById('newSkillCat').value, proficiency: document.getElementById('newSkillProf').value, yearsOfExperience: null };
+        if (idx >= 0) state.skills[idx] = item; else state.skills.push(item);
+        document.getElementById('newSkillName').value = '';
+        renderSkills();
+    });
+
+    function renderExps() {
+        const host = document.getElementById('expEditor');
+        host.innerHTML = state.experiences.map((e, i) => `
+            <div class="row g-2 mb-2 p-2 bg-light rounded border align-items-center">
+                <div class="col-md-3"><input class="form-control form-control-sm" placeholder="Role" value="${esc(e.role)}" data-exp="${i}" data-f="role"></div>
+                <div class="col-md-3"><input class="form-control form-control-sm" placeholder="Company" value="${esc(e.company)}" data-exp="${i}" data-f="company"></div>
+                <div class="col-md-2"><input type="number" step="0.5" min="0" class="form-control form-control-sm" placeholder="Years" value="${esc(e.years)}" data-exp="${i}" data-f="years"></div>
+                <div class="col-md-3"><input class="form-control form-control-sm" placeholder="Description" value="${esc(e.description)}" data-exp="${i}" data-f="description"></div>
+                <div class="col-md-1 text-end"><button type="button" class="btn btn-outline-danger btn-sm" data-rm-exp="${i}"><i class="fa-solid fa-trash"></i></button></div>
+            </div>`).join('');
+        host.querySelectorAll('[data-exp]').forEach(el => el.addEventListener('input', () => {
+            state.experiences[Number(el.dataset.exp)][el.dataset.f] = el.dataset.f === 'years' ? parseFloat(el.value || '0') : el.value;
+        }));
+        host.querySelectorAll('[data-rm-exp]').forEach(b => b.addEventListener('click', () => {
+            state.experiences.splice(Number(b.dataset.rmExp), 1); renderExps();
+        }));
+    }
+
+    function renderEdus() {
+        const host = document.getElementById('eduEditor');
+        host.innerHTML = state.education.map((e, i) => `
+            <div class="row g-2 mb-2 p-2 bg-light rounded border align-items-center">
+                <div class="col-md-3"><input class="form-control form-control-sm" placeholder="Degree" value="${esc(e.degree)}" data-edu="${i}" data-f="degree"></div>
+                <div class="col-md-3"><input class="form-control form-control-sm" placeholder="Field" value="${esc(e.fieldOfStudy)}" data-edu="${i}" data-f="fieldOfStudy"></div>
+                <div class="col-md-3"><input class="form-control form-control-sm" placeholder="Institution" value="${esc(e.institution)}" data-edu="${i}" data-f="institution"></div>
+                <div class="col-md-2"><input type="number" class="form-control form-control-sm" placeholder="Year" value="${esc(e.graduationYear)}" data-edu="${i}" data-f="graduationYear"></div>
+                <div class="col-md-1 text-end"><button type="button" class="btn btn-outline-danger btn-sm" data-rm-edu="${i}"><i class="fa-solid fa-trash"></i></button></div>
+            </div>`).join('');
+        host.querySelectorAll('[data-edu]').forEach(el => el.addEventListener('input', () => {
+            state.education[Number(el.dataset.edu)][el.dataset.f] = el.value;
+        }));
+        host.querySelectorAll('[data-rm-edu]').forEach(b => b.addEventListener('click', () => {
+            state.education.splice(Number(b.dataset.rmEdu), 1); renderEdus();
+        }));
+    }
+
+    function renderCerts() {
+        const host = document.getElementById('certEditor');
+        host.innerHTML = state.certifications.map((c, i) => `
+            <div class="row g-2 mb-2 p-2 bg-light rounded border align-items-center">
+                <div class="col-md-5"><input class="form-control form-control-sm" placeholder="Certification Name" value="${esc(c.name)}" data-cert="${i}" data-f="name"></div>
+                <div class="col-md-4"><input class="form-control form-control-sm" placeholder="Issuer" value="${esc(c.issuer)}" data-cert="${i}" data-f="issuer"></div>
+                <div class="col-md-2"><input type="number" class="form-control form-control-sm" placeholder="Year" value="${esc(c.year)}" data-cert="${i}" data-f="year"></div>
+                <div class="col-md-1 text-end"><button type="button" class="btn btn-outline-danger btn-sm" data-rm-cert="${i}"><i class="fa-solid fa-trash"></i></button></div>
+            </div>`).join('');
+        host.querySelectorAll('[data-cert]').forEach(el => el.addEventListener('input', () => {
+            state.certifications[Number(el.dataset.cert)][el.dataset.f] = el.value;
+        }));
+        host.querySelectorAll('[data-rm-cert]').forEach(b => b.addEventListener('click', () => {
+            state.certifications.splice(Number(b.dataset.rmCert), 1); renderCerts();
+        }));
+    }
+
+    document.getElementById('addExpBtn')?.addEventListener('click', () => { state.experiences.push({ company:'', role:'', years:1, description:'' }); renderExps(); });
+    document.getElementById('addEduBtn')?.addEventListener('click', () => { state.education.push({ institution:'', degree:'', fieldOfStudy:'', graduationYear:'' }); renderEdus(); });
+    document.getElementById('addCertBtn')?.addEventListener('click', () => { state.certifications.push({ name:'', issuer:'', year:'' }); renderCerts(); });
+
+    document.getElementById('saveProfileBtn')?.addEventListener('click', async () => {
+        const alertEl = document.getElementById('editAlert');
+        const btn = document.getElementById('saveProfileBtn');
+        btn.disabled = true;
+        const wm = document.getElementById('edWorkMode').value;
+        const payload = {
+            fullName: document.getElementById('edName').value.trim(),
+            headline: document.getElementById('edHeadline').value.trim() || null,
+            email: document.getElementById('edEmail').value.trim() || null,
+            phone: document.getElementById('edPhone').value.trim() || null,
+            location: document.getElementById('edLocation').value.trim() || null,
+            totalYearsExperience: parseFloat(document.getElementById('edYears').value || '0') || 0,
+            socialLinks: {
+                gitHubUrl: document.getElementById('edGitHub').value.trim() || null,
+                linkedInUrl: document.getElementById('edLinkedIn').value.trim() || null,
+                portfolioUrl: document.getElementById('edPortfolio').value.trim() || null
+            },
+            jobPreferences: {
+                preferredWorkMode: wm || null,
+                targetRoles: document.getElementById('edTargetRoles').value.trim() || null,
+                preferredLocations: document.getElementById('edPrefLocs').value.trim() || null,
+                noticePeriod: document.getElementById('edNotice').value.trim() || null,
+                expectedSalaryRange: document.getElementById('edSalary').value.trim() || null,
+                openToWork: document.getElementById('edOpenToWork').checked
+            },
+            skills: state.skills,
+            experiences: state.experiences.filter(e => e.company || e.role).map(e => ({ ...e, years: parseFloat(e.years) || 0 })),
+            education: state.education.filter(e => e.institution || e.degree).map(e => ({ ...e, graduationYear: e.graduationYear ? parseInt(e.graduationYear) : null })),
+            certifications: state.certifications.filter(c => c.name).map(c => ({ ...c, year: c.year ? parseInt(c.year) : null }))
+        };
+
+        try {
+            const res = await fetch('/Portal/SaveProfile', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({ message: 'Save failed.' }));
+                alertEl.className = 'alert alert-danger mb-3';
+                alertEl.textContent = err.message || 'Save failed.';
+                btn.disabled = false;
+                return;
+            }
+            window.location.href = '/Portal/Profile';
+        } catch {
+            alertEl.className = 'alert alert-danger mb-3';
+            alertEl.textContent = 'Network error saving profile.';
+            btn.disabled = false;
+        }
+    });
+
+    renderSkills(); renderExps(); renderEdus(); renderCerts();
+})();
+</script>
+}
