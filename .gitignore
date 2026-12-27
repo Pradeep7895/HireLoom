@@ -1,0 +1,13 @@
+/.DS_Store
+/GETTING_STARTED.md
+/README.md
+bin/
+obj/
+App_Data/
+*.db
+*.db-shm
+*.db-wal
+.vs/
+*.user
+.env
+appsettings.Local.json
