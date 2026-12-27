@@ -1,0 +1,267 @@
+@model DashboardViewModel
+@using Recruitment.Domain.Enums
+@{
+    ViewData["Title"] = "Dashboard";
+    var openJobsCount = Model.Jobs.Count(j => j.IsOpen);
+    var openToWorkCount = Model.Candidates.Count(c => c.JobPreferences?.OpenToWork == true);
+    var pendingReviewCount = Model.Applications.Count(a => a.Status == ApplicationStatus.Applied);
+    var avgFitScore = Model.Evaluations.Count > 0 ? Model.Evaluations.Average(e => e.FitScore) : 0;
+    var appsToday = Model.Applications.Count(a => a.CreatedAtUtc.UtcDateTime.Date == DateTime.UtcNow.Date);
+
+    // Experience buckets
+    var expBuckets = new[] { "0-2 yrs", "2-5 yrs", "5-10 yrs", "10+ yrs" };
+    var expCounts = new[]
+    {
+        Model.Candidates.Count(c => c.TotalYearsExperience < 2),
+        Model.Candidates.Count(c => c.TotalYearsExperience is >= 2 and < 5),
+        Model.Candidates.Count(c => c.TotalYearsExperience is >= 5 and < 10),
+        Model.Candidates.Count(c => c.TotalYearsExperience >= 10),
+    };
+
+    // Application funnel stages
+    var funnelLabels = new[] { "Applied", "Screening", "Shortlisted", "Interview", "Offer" };
+    var funnelCounts = new[]
+    {
+        Model.Applications.Count(a => a.Status == ApplicationStatus.Applied),
+        Model.Applications.Count(a => a.Status == ApplicationStatus.Screening),
+        Model.Applications.Count(a => a.Status == ApplicationStatus.Shortlisted),
+        Model.Applications.Count(a => a.Status == ApplicationStatus.Interview),
+        Model.Applications.Count(a => a.Status == ApplicationStatus.Offer),
+    };
+
+    // Top in-demand skills (from JDs) vs candidate supply
+    var demandedSkills = Model.Jobs.Where(j => j.IsOpen)
+        .SelectMany(j => j.RequiredSkills)
+        .GroupBy(s => s, StringComparer.OrdinalIgnoreCase)
+        .OrderByDescending(g => g.Count())
+        .Take(6)
+        .Select(g => new { Skill = g.Key, Demand = g.Count() })
+        .ToList();
+    var skillLabels = demandedSkills.Select(x => x.Skill).ToArray();
+    var skillDemand = demandedSkills.Select(x => x.Demand).ToArray();
+    var skillSupply = demandedSkills
+        .Select(x => Model.Candidates.Count(c => c.Skills.Any(s => string.Equals(s, x.Skill, StringComparison.OrdinalIgnoreCase))))
+        .ToArray();
+
+    var recentResumes = Model.Resumes.OrderByDescending(r => r.CreatedAtUtc).Take(4).ToList();
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title">Recruitment Dashboard</h2>
+        <p class="ira-page-subtitle">Real-time overview of candidates, pipeline funnel, skill supply vs demand, and recent highlights.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-primary" asp-controller="Resume" asp-action="Index"><i class="fa-solid fa-file-arrow-up me-1"></i>Upload Resumes</a>
+        <a class="btn btn-outline-primary" asp-controller="Ranking" asp-action="Index"><i class="fa-solid fa-ranking-star me-1"></i>Run Evaluation</a>
+    </div>
+</div>
+
+@if (!Model.ApiReachable)
+{
+    <div class="alert alert-warning d-flex align-items-center gap-2">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <div>
+            <strong>Backend API not reachable.</strong> Start the API project (Recruitment.Api) and set <code>ApiBaseUrl</code>.
+            <br /><small>@Model.Error</small>
+        </div>
+    </div>
+}
+
+<!-- Upgraded KPI Row -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card ira-card-hover ira-fade-in">
+            <div class="ira-stat-icon mb-2" style="background:#2e261f;color:#f59e0b"><i class="fa-solid fa-users"></i></div>
+            <div class="ira-stat-value">@Model.Candidates.Count</div>
+            <div class="ira-stat-label">Candidates</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card ira-card-hover ira-fade-in">
+            <div class="ira-stat-icon mb-2" style="background:#f59e0b;color:#141210"><i class="fa-solid fa-circle-check"></i></div>
+            <div class="ira-stat-value">@openToWorkCount</div>
+            <div class="ira-stat-label">Open to Work</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card ira-card-hover ira-fade-in">
+            <div class="ira-stat-icon mb-2" style="background:#22c55e;color:#0b1a10"><i class="fa-solid fa-briefcase"></i></div>
+            <div class="ira-stat-value">@openJobsCount</div>
+            <div class="ira-stat-label">Open Roles</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card ira-card-hover ira-fade-in">
+            <div class="ira-stat-icon mb-2" style="background:#ea580c"><i class="fa-solid fa-inbox"></i></div>
+            <div class="ira-stat-value">@pendingReviewCount</div>
+            <div class="ira-stat-label">Pending Review</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="ira-stat-card ira-card-hover ira-fade-in">
+            <div class="ira-stat-icon mb-2" style="background:#e7c998;color:#141210"><i class="fa-solid fa-gauge-high"></i></div>
+            <div class="ira-stat-value">@(Model.Evaluations.Count > 0 ? $"{avgFitScore:0.#}%" : "—")</div>
+            <div class="ira-stat-label">Avg Fit Score</div>
+        </div>
+    </div>
+</div>
+
+<!-- Candidate Activity Highlights -->
+<div class="card p-3 mb-4 ira-fade-in border-primary-subtle">
+    <h6 class="mb-2 text-primary"><i class="fa-solid fa-bolt me-1"></i>Candidate Activity Highlights</h6>
+    <div class="d-flex flex-wrap gap-2 small">
+        <a asp-controller="Application" asp-action="Index" class="badge bg-primary-subtle text-primary-emphasis border text-decoration-none py-2 px-3">
+            <i class="fa-solid fa-paper-plane me-1"></i><strong>@appsToday</strong> new application(s) today
+        </a>
+        <a asp-controller="Application" asp-action="Index" class="badge bg-warning-subtle text-dark border text-decoration-none py-2 px-3">
+            <i class="fa-solid fa-hourglass-half me-1"></i><strong>@pendingReviewCount</strong> awaiting screening
+        </a>
+        @foreach (var r in recentResumes.Take(2))
+        {
+            <a asp-controller="Resume" asp-action="Library" class="badge bg-light text-dark border text-decoration-none py-2 px-3">
+                <i class="fa-regular fa-file-lines me-1 text-primary"></i>@(r.CandidateName ?? r.FileName) updated resume (@r.CreatedAtUtc.ToLocalTime().ToString("MMM d"))
+            </a>
+        }
+    </div>
+</div>
+
+<!-- Funnel & Skills vs Supply Charts -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="card p-3 h-100 ira-fade-in">
+            <h5 class="mb-3"><i class="fa-solid fa-filter text-primary me-1"></i>Application Funnel</h5>
+            @if (Model.Applications.Count == 0)
+            {
+                <p class="text-muted small mb-0">No applications yet — once candidates apply, the funnel chart will appear here.</p>
+            }
+            else
+            {
+                <canvas id="funnelChart" height="140"></canvas>
+            }
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card p-3 h-100 ira-fade-in">
+            <h5 class="mb-3"><i class="fa-solid fa-scale-balanced text-primary me-1"></i>Top In-Demand Skills vs Supply</h5>
+            @if (skillLabels.Length == 0)
+            {
+                <p class="text-muted small mb-0">Add open job descriptions with required skills to compare demand against candidate supply.</p>
+            }
+            else
+            {
+                <canvas id="skillsChart" height="140"></canvas>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-lg-7">
+        <div class="card p-3 h-100 ira-fade-in">
+            <h5 class="mb-3"><i class="fa-solid fa-chart-column text-primary me-1"></i>Candidates by Experience</h5>
+            @if (Model.Candidates.Count == 0)
+            {
+                <p class="text-muted small mb-0">No candidates yet — upload resumes to populate this chart.</p>
+            }
+            else
+            {
+                <canvas id="expChart" height="120"></canvas>
+            }
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card p-3 h-100 ira-fade-in">
+            <h5 class="mb-3"><i class="fa-solid fa-clock-rotate-left text-primary me-1"></i>Recent Activity</h5>
+            @if (Model.RecentActivity.Count == 0)
+            {
+                <p class="text-muted small mb-0">No recent activity to show (audit feed is visible to administrators).</p>
+            }
+            else
+            {
+                <ul class="list-group list-group-flush">
+                    @foreach (var a in Model.RecentActivity)
+                    {
+                        <li class="list-group-item px-0">
+                            <div class="d-flex justify-content-between">
+                                <span class="badge bg-light text-dark border">@a.Action</span>
+                                <small class="text-muted">@a.TimestampUtc.ToString("MMM d, HH:mm")</small>
+                            </div>
+                            <div class="small text-muted mt-1">@a.Actor · @a.EntityType</div>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script>
+        if (document.getElementById('expChart')) {
+            new Chart(document.getElementById('expChart'), {
+                type: 'bar',
+                data: {
+                    labels: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(expBuckets)),
+                    datasets: [{
+                        label: 'Candidates',
+                        data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(expCounts)),
+                        backgroundColor: '#f59e0b',
+                        borderRadius: 8
+                    }]
+                },
+                options: {
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                }
+            });
+        }
+
+        if (document.getElementById('funnelChart')) {
+            new Chart(document.getElementById('funnelChart'), {
+                type: 'bar',
+                data: {
+                    labels: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(funnelLabels)),
+                    datasets: [{
+                        label: 'Applications',
+                        data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(funnelCounts)),
+                        backgroundColor: ['#f59e0b', '#ea580c', '#e7c998', '#fbbf24', '#22c55e'],
+                        borderRadius: 8
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    plugins: { legend: { display: false } },
+                    scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }
+                }
+            });
+        }
+
+        if (document.getElementById('skillsChart')) {
+            new Chart(document.getElementById('skillsChart'), {
+                type: 'bar',
+                data: {
+                    labels: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(skillLabels)),
+                    datasets: [
+                        {
+                            label: 'Open Role Demand',
+                            data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(skillDemand)),
+                            backgroundColor: '#ea580c',
+                            borderRadius: 4
+                        },
+                        {
+                            label: 'Candidate Supply',
+                            data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(skillSupply)),
+                            backgroundColor: '#22c55e',
+                            borderRadius: 4
+                        }
+                    ]
+                },
+                options: {
+                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                }
+            });
+        }
+    </script>
+}

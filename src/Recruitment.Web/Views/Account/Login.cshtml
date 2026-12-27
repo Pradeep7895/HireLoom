@@ -1,0 +1,118 @@
+@model Recruitment.Web.Models.LoginViewModel
+@{
+    ViewData["Title"] = "Log in";
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Log in - HireLoom</title>
+    <script>
+        (function () {
+            var t = localStorage.getItem('ira-theme-v2') || 'dark';
+            document.documentElement.setAttribute('data-theme', t);
+            document.documentElement.setAttribute('data-bs-theme', t);
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Titillium+Web:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" />
+</head>
+<body>
+<div class="ira-auth-shell">
+    <!-- Left Brand Showcase -->
+    <div class="ira-auth-showcase">
+        <div class="d-flex align-items-center gap-2 position-relative">
+            <span class="ira-brand-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+            <span class="fs-4 fw-bold" style="font-family:'Titillium Web',sans-serif">Hire<span style="color:#f59e0b">Loom</span></span>
+        </div>
+
+        <div class="position-relative my-auto py-4">
+            <span class="badge mb-3 px-3 py-2" style="background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)">
+                <span class="ira-live-dot me-2"></span>AI-Powered Hiring Copilot
+            </span>
+            <h1 class="display-5 fw-bold mb-3" style="line-height:1.08;max-width:500px">
+                Hire smarter &amp; land roles <span style="color:#f59e0b">faster.</span>
+            </h1>
+            <p class="opacity-75 mb-4" style="max-width:440px">
+                Intelligent resume parsing, real-time fit scoring, Kanban pipelines, mock interview coaching, and full audit observability in one workspace.
+            </p>
+            <div class="d-flex flex-column gap-3" style="max-width:420px">
+                <div class="ira-auth-feature d-flex align-items-center gap-3">
+                    <span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                          style="width:38px;height:38px;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#141210"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+                    <div>
+                        <div class="fw-semibold small">Live Groq AI Evaluation</div>
+                        <div class="opacity-75" style="font-size:.78rem">Ranked shortlists, skill gaps &amp; custom interview kits.</div>
+                    </div>
+                </div>
+                <div class="ira-auth-feature d-flex align-items-center gap-3">
+                    <span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                          style="width:38px;height:38px;background:rgba(245,158,11,.15);color:#fbbf24"><i class="fa-solid fa-diagram-project"></i></span>
+                    <div>
+                        <div class="fw-semibold small">Kanban Pipeline &amp; Resume Library</div>
+                        <div class="opacity-75" style="font-size:.78rem">Drag-and-drop stages, semantic search &amp; side-by-side compare.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="small opacity-50 position-relative">
+            Built with .NET 9 · Semantic Kernel · Clean Architecture
+        </div>
+    </div>
+
+    <!-- Right Sign-In Form -->
+    <div class="ira-auth-panel">
+        <button type="button" class="ira-icon-btn ira-theme-toggle position-absolute top-0 end-0 m-4" title="Switch theme" aria-label="Switch theme">
+            <i class="fa-solid fa-moon"></i>
+        </button>
+
+        <div class="w-100 ira-fade-in" style="max-width:400px">
+            <div class="d-flex d-lg-none align-items-center gap-2 mb-4 justify-content-center">
+                <span class="ira-brand-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+                <span class="fs-4 fw-bold" style="font-family:'Titillium Web',sans-serif">Hire<span style="color:var(--ira-accent-text)">Loom</span></span>
+            </div>
+
+            <h2 class="fw-bold mb-1">Welcome back</h2>
+            <p class="text-muted small mb-4">Sign in to access your Candidate, Recruiter, or Admin workspace.</p>
+
+            <form asp-controller="Account" asp-action="Login" method="post" data-ira-spinner>
+                <input type="hidden" asp-for="ReturnUrl" />
+                <div asp-validation-summary="All" class="text-danger small mb-3"></div>
+
+                <div class="mb-3">
+                    <label asp-for="Username" class="form-label small fw-semibold"></label>
+                    <input asp-for="Username" class="form-control py-2" autofocus placeholder="Enter your username" />
+                </div>
+
+                <div class="mb-4">
+                    <label asp-for="Password" for="loginPassword" class="form-label small fw-semibold"></label>
+                    <div class="input-group">
+                        <input asp-for="Password" id="loginPassword" class="form-control py-2" placeholder="Enter your password" />
+                        <button class="btn btn-outline-secondary" style="border-radius:0 10px 10px 0" type="button" data-toggle-password="#loginPassword" aria-label="Show password">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100 py-2" data-loading-text="Signing in…">
+                    Sign in <i class="fa-solid fa-arrow-right ms-1"></i>
+                </button>
+            </form>
+
+            <div class="text-center mt-4 pt-3 border-top small text-muted">
+                New candidate? <a asp-controller="Account" asp-action="Register" class="fw-semibold text-decoration-none">Create your free account →</a>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="~/js/site.js"></script>
+</body>
+</html>

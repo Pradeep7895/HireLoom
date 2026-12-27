@@ -1,0 +1,315 @@
+@model AuditExplorerViewModel
+@using Recruitment.Application.DTOs
+@{
+    ViewData["Title"] = "Audit Explorer & Alerts";
+    var q = Model.Query;
+    var isErrorsTab = string.Equals(Model.ActiveTab, "errors", StringComparison.OrdinalIgnoreCase);
+    var fromDate = (string)(ViewBag.FromDate ?? "");
+    var toDate = (string)(ViewBag.ToDate ?? "");
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title"><i class="fa-solid fa-shield-halved text-primary me-2"></i>Audit Explorer &amp; Errors Queue</h2>
+        <p class="ira-page-subtitle">Search, filter, trace, and export every tracked user, recruiter, and AI action across the platform.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary btn-sm" asp-controller="Admin" asp-action="Trace">
+            <i class="fa-solid fa-timeline me-1"></i>Entity Trace
+        </a>
+        <a class="btn btn-outline-secondary btn-sm"
+           asp-action="ExportAudit"
+           asp-route-format="csv"
+           asp-route-search="@q.Search"
+           asp-route-auditAction="@q.Action"
+           asp-route-entityType="@q.EntityType"
+           asp-route-entityId="@q.EntityId"
+           asp-route-actor="@q.Actor"
+           asp-route-dateRange="@Model.DateRange"
+           asp-route-from="@fromDate"
+           asp-route-to="@toDate"
+           asp-route-failuresOnly="@q.FailuresOnly">
+            <i class="fa-solid fa-file-csv me-1"></i>Export CSV
+        </a>
+        <a class="btn btn-outline-secondary btn-sm"
+           asp-action="ExportAudit"
+           asp-route-format="json"
+           asp-route-search="@q.Search"
+           asp-route-auditAction="@q.Action"
+           asp-route-entityType="@q.EntityType"
+           asp-route-entityId="@q.EntityId"
+           asp-route-actor="@q.Actor"
+           asp-route-dateRange="@Model.DateRange"
+           asp-route-from="@fromDate"
+           asp-route-to="@toDate"
+           asp-route-failuresOnly="@q.FailuresOnly">
+            <i class="fa-solid fa-file-code me-1"></i>Export JSON
+        </a>
+    </div>
+</div>
+
+<!-- Tabs -->
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item">
+        <a class="nav-link @(!isErrorsTab ? "active fw-semibold" : "")"
+           asp-action="Analytics" asp-route-tab="explorer">
+            <i class="fa-solid fa-magnifying-glass me-1"></i>Audit Explorer
+            <span class="badge bg-secondary ms-1">@Model.Page.TotalCount</span>
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(isErrorsTab ? "active fw-semibold text-danger" : "")"
+           asp-action="Analytics" asp-route-tab="errors">
+            <i class="fa-solid fa-triangle-exclamation me-1 text-danger"></i>Errors &amp; Alerts
+            <span class="badge @(Model.Page.FailureCount > 0 ? "bg-danger" : "bg-light text-dark border") ms-1">@Model.Page.FailureCount</span>
+        </a>
+    </li>
+</ul>
+
+@if (!isErrorsTab)
+{
+    <!-- Multi-Facet Filter Bar -->
+    <div class="card p-3 mb-3">
+        <form method="get" asp-action="Analytics" class="row g-2 align-items-end">
+            <input type="hidden" name="tab" value="explorer" />
+            <div class="col-md-3">
+                <label class="form-label small text-muted mb-1">Search</label>
+                <input name="search" value="@q.Search" class="form-control form-control-sm" placeholder="Actor, details, Entity ID…" />
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Action</label>
+                <select name="auditAction" class="form-select form-select-sm">
+                    <option value="">All actions</option>
+                    @foreach (var act in Model.Facets.Actions)
+                    {
+                        <option value="@act" selected="@(string.Equals(q.Action, act, StringComparison.OrdinalIgnoreCase))">@act</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Entity Type</label>
+                <select name="entityType" class="form-select form-select-sm">
+                    <option value="">All entities</option>
+                    @foreach (var et in Model.Facets.EntityTypes)
+                    {
+                        <option value="@et" selected="@(string.Equals(q.EntityType, et, StringComparison.OrdinalIgnoreCase))">@et</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Date Range</label>
+                <select name="dateRange" id="dateRangeSelect" class="form-select form-select-sm">
+                    <option value="all" selected="@(Model.DateRange == "all")">All time</option>
+                    <option value="today" selected="@(Model.DateRange == "today")">Today</option>
+                    <option value="7d" selected="@(Model.DateRange == "7d")">Last 7 days</option>
+                    <option value="30d" selected="@(Model.DateRange == "30d")">Last 30 days</option>
+                    <option value="custom" selected="@(Model.DateRange == "custom")">Custom range</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-1">
+                <label class="form-label small text-muted mb-1">Size</label>
+                <select name="pageSize" class="form-select form-select-sm">
+                    @foreach (var sz in new[] { 25, 50, 100 })
+                    {
+                        <option value="@sz" selected="@(q.PageSize == sz)">@sz</option>
+                    }
+                </select>
+            </div>
+            <div class="col-auto">
+                <input type="checkbox" class="btn-check" id="failuresOnlyToggle" name="failuresOnly" value="true" checked="@q.FailuresOnly" />
+                <label class="btn btn-sm btn-outline-danger" for="failuresOnlyToggle">
+                    <i class="fa-solid fa-bug me-1"></i>Failures Only
+                </label>
+            </div>
+            <div class="col-md-2 custom-date-field @(Model.DateRange == "custom" ? "" : "d-none")">
+                <label class="form-label small text-muted mb-1">From</label>
+                <input type="date" name="from" value="@fromDate" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-2 custom-date-field @(Model.DateRange == "custom" ? "" : "d-none")">
+                <label class="form-label small text-muted mb-1">To</label>
+                <input type="date" name="to" value="@toDate" class="form-control form-control-sm" />
+            </div>
+            <div class="col-auto ms-auto">
+                <button type="submit" class="btn btn-sm btn-primary"><i class="fa-solid fa-filter me-1"></i>Apply</button>
+                <a class="btn btn-sm btn-link text-muted" asp-action="Analytics">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    @if (Model.Page.Items.Count == 0)
+    {
+        <div class="alert alert-info d-flex align-items-center gap-2"><i class="fa-solid fa-circle-info"></i>No audit entries match your filters.</div>
+    }
+    else
+    {
+        <div class="card overflow-hidden mb-3 ira-fade-in">
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">Time (UTC)</th>
+                            <th>Actor</th>
+                            <th>Action</th>
+                            <th>Entity &amp; Trace</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var e in Model.Page.Items)
+                        {
+                            <tr>
+                                <td class="ps-3 small text-nowrap">@e.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td>
+                                    <a class="text-decoration-none fw-semibold"
+                                       asp-controller="Admin" asp-action="Trace" asp-route-actor="@e.Actor"
+                                       title="Trace actor timeline">
+                                        @e.Actor
+                                    </a>
+                                </td>
+                                <td><span class="badge @AuditActionClassifier.BadgeClass(e.Action)">@e.Action</span></td>
+                                <td class="small">
+                                    <span class="text-muted">@e.EntityType</span>
+                                    @if (!string.IsNullOrWhiteSpace(e.EntityId))
+                                    {
+                                        var shortId = e.EntityId.Length > 12 ? e.EntityId[..8] + "…" : e.EntityId;
+                                        <a class="badge bg-light text-primary border text-decoration-none ms-1"
+                                           asp-controller="Admin" asp-action="Trace"
+                                           asp-route-entityType="@e.EntityType"
+                                           asp-route-entityId="@e.EntityId"
+                                           title="Trace @e.EntityType #@e.EntityId">
+                                            <i class="fa-solid fa-timeline me-1"></i>@shortId
+                                        </a>
+                                    }
+                                </td>
+                                <td class="text-muted small">@e.Details</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Pagination -->
+        <div class="d-flex justify-content-between align-items-center small text-muted">
+            <div>
+                Page <strong>@Model.Page.Page</strong> of <strong>@Model.Page.TotalPages</strong> · <strong>@Model.Page.TotalCount</strong> total event(s)
+            </div>
+            <div class="btn-group btn-group-sm">
+                <a class="btn btn-outline-secondary @(Model.Page.Page <= 1 ? "disabled" : "")"
+                   asp-action="Analytics"
+                   asp-route-tab="explorer"
+                   asp-route-search="@q.Search"
+                   asp-route-auditAction="@q.Action"
+                   asp-route-entityType="@q.EntityType"
+                   asp-route-entityId="@q.EntityId"
+                   asp-route-actor="@q.Actor"
+                   asp-route-dateRange="@Model.DateRange"
+                   asp-route-from="@fromDate"
+                   asp-route-to="@toDate"
+                   asp-route-failuresOnly="@q.FailuresOnly"
+                   asp-route-pageSize="@q.PageSize"
+                   asp-route-page="@(Model.Page.Page - 1)">← Prev</a>
+                <a class="btn btn-outline-secondary @(Model.Page.Page >= Model.Page.TotalPages ? "disabled" : "")"
+                   asp-action="Analytics"
+                   asp-route-tab="explorer"
+                   asp-route-search="@q.Search"
+                   asp-route-auditAction="@q.Action"
+                   asp-route-entityType="@q.EntityType"
+                   asp-route-entityId="@q.EntityId"
+                   asp-route-actor="@q.Actor"
+                   asp-route-dateRange="@Model.DateRange"
+                   asp-route-from="@fromDate"
+                   asp-route-to="@toDate"
+                   asp-route-failuresOnly="@q.FailuresOnly"
+                   asp-route-pageSize="@q.PageSize"
+                   asp-route-page="@(Model.Page.Page + 1)">Next →</a>
+            </div>
+        </div>
+    }
+}
+else
+{
+    <!-- Failed Events & Errors Queue -->
+    @if (Model.ErrorsPage.Items.Count == 0)
+    {
+        <div class="alert alert-success d-flex align-items-center gap-2">
+            <i class="fa-solid fa-circle-check"></i>No failed events, parse errors, or failed login attempts recorded.
+        </div>
+    }
+    else
+    {
+        <div class="card overflow-hidden ira-fade-in">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">Time (UTC)</th>
+                            <th>Actor</th>
+                            <th>Error Event</th>
+                            <th>Entity</th>
+                            <th>Reason</th>
+                            <th class="text-end pe-3">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var err in Model.ErrorsPage.Items)
+                        {
+                            var canReprocess = string.Equals(err.EntityType, "Resume", StringComparison.OrdinalIgnoreCase)
+                                               && Guid.TryParse(err.EntityId, out _);
+                            <tr>
+                                <td class="ps-3 small text-nowrap">@err.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td>
+                                    <a class="text-decoration-none" asp-controller="Admin" asp-action="Trace" asp-route-actor="@err.Actor">@err.Actor</a>
+                                </td>
+                                <td><span class="badge bg-danger">@err.Action</span></td>
+                                <td class="small">
+                                    @err.EntityType
+                                    @if (!string.IsNullOrWhiteSpace(err.EntityId))
+                                    {
+                                        <a class="ms-1 text-decoration-none"
+                                           asp-controller="Admin" asp-action="Trace"
+                                           asp-route-entityType="@err.EntityType"
+                                           asp-route-entityId="@err.EntityId">Trace</a>
+                                    }
+                                </td>
+                                <td class="small text-danger">@err.Details</td>
+                                <td class="text-end pe-3 text-nowrap">
+                                    @if (canReprocess)
+                                    {
+                                        <form asp-controller="Admin" asp-action="ReprocessFromError" asp-route-id="@err.EntityId" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit" class="btn btn-sm btn-outline-warning text-dark">
+                                                <i class="fa-solid fa-rotate me-1"></i>Re-process Resume
+                                            </button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <a class="btn btn-sm btn-outline-secondary"
+                                           asp-controller="Admin" asp-action="Trace"
+                                           asp-route-actor="@err.Actor">
+                                            Inspect
+                                        </a>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@section Scripts {
+<script>
+(() => {
+    const sel = document.getElementById('dateRangeSelect');
+    if (!sel) return;
+    sel.addEventListener('change', () => {
+        const show = sel.value === 'custom';
+        document.querySelectorAll('.custom-date-field').forEach(el => el.classList.toggle('d-none', !show));
+    });
+})();
+</script>
+}

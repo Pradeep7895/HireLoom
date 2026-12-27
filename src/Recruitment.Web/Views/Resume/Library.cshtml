@@ -1,0 +1,221 @@
+@model IReadOnlyList<Recruitment.Application.DTOs.ResumeLibraryItemDto>
+@using Recruitment.Domain.Enums
+@{
+    ViewData["Title"] = "Resume Library";
+    var query = (string)(ViewBag.Query ?? string.Empty);
+    var status = (string)(ViewBag.Status ?? "All");
+    string TabClass(string tab) => string.Equals(status, tab, StringComparison.OrdinalIgnoreCase)
+        ? "nav-link active fw-semibold"
+        : "nav-link";
+
+    string StatusBadge(ResumeStatus s) => s switch
+    {
+        ResumeStatus.Embedded => "bg-success",
+        ResumeStatus.Parsed => "bg-primary",
+        ResumeStatus.Extracted => "bg-info text-dark",
+        ResumeStatus.Failed => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    Microsoft.AspNetCore.Html.IHtmlContent Highlight(string? text, string q)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return Microsoft.AspNetCore.Html.HtmlString.Empty;
+        var encoded = System.Net.WebUtility.HtmlEncode(text);
+        if (string.IsNullOrWhiteSpace(q)) return new Microsoft.AspNetCore.Html.HtmlString(encoded);
+        var encodedQ = System.Net.WebUtility.HtmlEncode(q.Trim());
+        var highlighted = System.Text.RegularExpressions.Regex.Replace(
+            encoded,
+            System.Text.RegularExpressions.Regex.Escape(encodedQ),
+            m => $"<mark class=\"bg-warning-subtle px-1 rounded\">{m.Value}</mark>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return new Microsoft.AspNetCore.Html.HtmlString(highlighted);
+    }
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title">Resume Library</h2>
+        <p class="ira-page-subtitle">Search every uploaded resume across all candidates, preview originals inline, download, or re-process failed files.</p>
+    </div>
+    <a class="btn btn-primary" asp-controller="Resume" asp-action="Index">
+        <i class="fa-solid fa-file-arrow-up me-1"></i>Upload Resumes
+    </a>
+</div>
+
+<div class="card p-3 mb-3">
+    <form method="get" asp-action="Library" class="row g-2 align-items-center">
+        <input type="hidden" name="status" value="@status" />
+        <div class="col-md-8 col-lg-6">
+            <div class="input-group">
+                <span class="input-group-text bg-white"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
+                <input name="q" value="@query" class="form-control" placeholder="Search by file name, candidate, or keyword inside resume text…" />
+            </div>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Search</button>
+            @if (!string.IsNullOrWhiteSpace(query))
+            {
+                <a class="btn btn-outline-secondary ms-1" asp-action="Library" asp-route-status="@status">Clear</a>
+            }
+        </div>
+        <div class="col-12 col-md-auto ms-md-auto text-muted small">
+            Showing <strong>@Model.Count</strong> resume(s)
+        </div>
+    </form>
+
+    <ul class="nav nav-tabs mt-3 border-bottom-0">
+        <li class="nav-item">
+            <a class="@TabClass("All")" asp-action="Library" asp-route-q="@query" asp-route-status="All">All</a>
+        </li>
+        <li class="nav-item">
+            <a class="@TabClass("Active")" asp-action="Library" asp-route-q="@query" asp-route-status="Active">Active</a>
+        </li>
+        <li class="nav-item">
+            <a class="@TabClass("Failed")" asp-action="Library" asp-route-q="@query" asp-route-status="Failed">Failed</a>
+        </li>
+    </ul>
+</div>
+
+@if (Model.Count == 0)
+{
+    <div class="alert alert-info d-flex align-items-center gap-2">
+        <i class="fa-solid fa-circle-info"></i>
+        No resumes match your current filter.
+    </div>
+}
+else
+{
+    <div class="card overflow-hidden">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>File Name</th>
+                        <th>Candidate</th>
+                        <th>Status</th>
+                        <th>Version</th>
+                        <th>Uploaded</th>
+                        <th style="min-width:260px">Matched Snippet / Note</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
+                        <tr>
+                            <td class="fw-semibold">
+                                <i class="fa-regular fa-file-lines text-primary me-1"></i>@item.FileName
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(item.CandidateName))
+                                {
+                                    <a asp-controller="Candidate" asp-action="Index" class="text-decoration-none">@item.CandidateName</a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">Unlinked</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="badge @StatusBadge(item.Status)">@item.Status</span>
+                            </td>
+                            <td>
+                                @if (item.IsActive)
+                                {
+                                    <span class="badge bg-success-subtle text-success-emphasis border">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-muted border">Archived</span>
+                                }
+                            </td>
+                            <td class="small text-muted text-nowrap">@item.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                            <td class="small">
+                                @if (!string.IsNullOrWhiteSpace(item.FailureReason))
+                                {
+                                    <span class="text-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i>@item.FailureReason</span>
+                                }
+                                else if (!string.IsNullOrWhiteSpace(item.Snippet))
+                                {
+                                    <span class="text-muted">@Highlight(item.Snippet, query)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-secondary preview-resume-btn"
+                                        data-resume-id="@item.Id"
+                                        data-file-name="@item.FileName"
+                                        title="Preview inline">
+                                    <i class="fa-regular fa-eye"></i>
+                                </button>
+                                <a class="btn btn-sm btn-outline-primary"
+                                   asp-controller="Candidate" asp-action="Resume" asp-route-id="@item.Id"
+                                   title="Download">
+                                    <i class="fa-solid fa-download"></i>
+                                </a>
+                                <form asp-action="Reprocess" asp-route-id="@item.Id" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="q" value="@query" />
+                                    <input type="hidden" name="status" value="@status" />
+                                    <button type="submit" class="btn btn-sm btn-outline-warning text-dark" title="Re-process resume">
+                                        <i class="fa-solid fa-rotate"></i> Re-process
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<!-- Inline Resume Preview Modal -->
+<div class="modal fade" id="resumePreviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered" style="height:88vh">
+        <div class="modal-content h-100">
+            <div class="modal-header py-2">
+                <h6 class="modal-title mb-0" id="resumePreviewTitle">Resume Preview</h6>
+                <div class="d-flex align-items-center gap-2">
+                    <a id="resumePreviewDownload" class="btn btn-sm btn-outline-primary" href="#"><i class="fa-solid fa-download me-1"></i>Download</a>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+            </div>
+            <div class="modal-body p-0">
+                <iframe id="resumePreviewFrame" src="about:blank" style="width:100%;height:100%;border:0" title="Resume Preview"></iframe>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    const modalEl = document.getElementById('resumePreviewModal');
+    if (!modalEl) return;
+    const modal = new bootstrap.Modal(modalEl);
+    const frame = document.getElementById('resumePreviewFrame');
+    const title = document.getElementById('resumePreviewTitle');
+    const download = document.getElementById('resumePreviewDownload');
+
+    document.querySelectorAll('.preview-resume-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.resumeId;
+            const fileName = btn.dataset.fileName || 'Resume Preview';
+            title.textContent = fileName;
+            download.href = `/Candidate/Resume/${encodeURIComponent(id)}`;
+            frame.src = `/Candidate/Resume/${encodeURIComponent(id)}?inline=true`;
+            modal.show();
+        });
+    });
+
+    modalEl.addEventListener('hidden.bs.modal', () => {
+        frame.src = 'about:blank';
+    });
+})();
+</script>
+}

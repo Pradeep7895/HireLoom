@@ -1,0 +1,363 @@
+@model SystemObservabilityOverviewDto?
+@{
+    ViewData["Title"] = "System & AI Health";
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title"><i class="fa-solid fa-heart-pulse text-primary me-2"></i>System Health &amp; AI Observability</h2>
+        <p class="ira-page-subtitle">Monitor live LLM connectivity &amp; latency, storage health, vector index coverage, backups, and platform analytics.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-primary btn-sm" id="testAiBtn">
+            <i class="fa-solid fa-plug-circle-check me-1"></i>Test AI Connection
+        </button>
+        <form asp-action="RebuildEmbeddings" method="post" class="d-inline">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-outline-primary btn-sm">
+                <i class="fa-solid fa-arrows-rotate me-1"></i>Rebuild Missing Embeddings
+            </button>
+        </form>
+        <a class="btn btn-outline-secondary btn-sm" asp-action="DownloadBackup">
+            <i class="fa-solid fa-database me-1"></i>Download DB Backup
+        </a>
+    </div>
+</div>
+
+<div id="testAiBanner" class="alert d-none mb-3"></div>
+
+@if (Model is null)
+{
+    <div class="alert alert-warning">System telemetry is currently unavailable.</div>
+}
+else
+{
+    var ai = Model.Ai;
+    var st = Model.Storage;
+
+    <!-- AI Provider Banner & KPIs -->
+    <div class="card p-3 mb-4 border-primary-subtle ira-fade-in">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h5 class="mb-0">
+                    <i class="fa-solid fa-microchip text-primary me-2"></i>LLM Provider Configuration
+                    <span class="badge @(ai.IsLive ? "bg-success" : "bg-warning text-dark") ms-2 d-inline-flex align-items-center gap-1">
+                        @if (ai.IsLive) { <span class="ira-live-dot" style="width:6px;height:6px;background:#fff"></span> }
+                        @(ai.IsLive ? "Live" : "Fallback Mode")
+                    </span>
+                </h5>
+                <div class="small text-muted mt-1">
+                    Provider: <strong>@ai.Provider</strong> · Endpoint: <code>@ai.EndpointHost</code> · Model: <code>@ai.Model</code>
+                    <span class="ms-2 badge bg-light text-dark border"><i class="fa-solid fa-lock me-1"></i>API Key Hidden</span>
+                </div>
+            </div>
+        </div>
+        <div class="row g-3">
+            <div class="col-6 col-md-3">
+                <div class="bg-light rounded p-3 text-center">
+                    <div class="fs-4 fw-bold">@ai.TotalCalls</div>
+                    <div class="small text-muted">Total AI Calls</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="bg-light rounded p-3 text-center">
+                    <div class="fs-4 fw-bold text-success">@ai.LiveRatePercent.ToString("0.#")%</div>
+                    <div class="small text-muted">Live Success Rate</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="bg-light rounded p-3 text-center">
+                    <div class="fs-4 fw-bold text-primary">@ai.AvgLatencyMs.ToString("0") ms</div>
+                    <div class="small text-muted">Avg Latency</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="bg-light rounded p-3 text-center">
+                    <div class="fs-4 fw-bold @(ai.FallbackOrErrorCount > 0 ? "text-warning" : "text-muted")">@ai.FallbackOrErrorCount</div>
+                    <div class="small text-muted">Fallbacks / Errors</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Storage & Vector Health KPIs -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="ira-stat-card ira-card-hover">
+                <div class="ira-stat-icon mb-2" style="background:var(--ira-primary)"><i class="fa-solid fa-database"></i></div>
+                <div class="ira-stat-value">@st.DatabaseSizeLabel</div>
+                <div class="ira-stat-label">SQLite DB Size</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="ira-stat-card ira-card-hover">
+                <div class="ira-stat-icon mb-2" style="background:#0EA5E9"><i class="fa-solid fa-hard-drive"></i></div>
+                <div class="ira-stat-value">@st.BlobSizeLabel</div>
+                <div class="ira-stat-label">@st.BlobFileCount Stored Resume File(s)</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="ira-stat-card ira-card-hover">
+                <div class="ira-stat-icon mb-2" style="background:#107C10"><i class="fa-solid fa-diagram-project"></i></div>
+                <div class="ira-stat-value">@st.IndexedCandidates / @st.TotalCandidates</div>
+                <div class="ira-stat-label">Vector Indexed Candidates</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="ira-stat-card ira-card-hover">
+                <div class="ira-stat-icon mb-2" style="background:@(st.MissingEmbeddings > 0 ? "#D13438" : "#8764B8")"><i class="fa-solid fa-magnifying-glass-chart"></i></div>
+                <div class="ira-stat-value">@st.MissingEmbeddings</div>
+                <div class="ira-stat-label">Missing Embeddings</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI Telemetry Charts -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-8">
+            <div class="card p-3 h-100 ira-fade-in">
+                <h5 class="mb-3"><i class="fa-solid fa-chart-column text-primary me-1"></i>AI Calls by Feature</h5>
+                @if (ai.ByFeature.Count == 0)
+                {
+                    <p class="small text-muted mb-0">No AI calls recorded yet — click <strong>Test AI Connection</strong> or run a resume parse / evaluation.</p>
+                }
+                else
+                {
+                    <div style="position:relative;height:260px"><canvas id="aiFeatureChart"></canvas></div>
+                }
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card p-3 h-100 ira-fade-in">
+                <h5 class="mb-3"><i class="fa-solid fa-chart-pie text-primary me-1"></i>Live vs Fallback</h5>
+                @if (ai.TotalCalls == 0)
+                {
+                    <p class="small text-muted mb-0">Waiting for first AI telemetry event.</p>
+                }
+                else
+                {
+                    <div style="position:relative;height:260px"><canvas id="aiLiveChart"></canvas></div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Platform Analytics Charts -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-8">
+            <div class="card p-3 h-100 ira-fade-in">
+                <h5 class="mb-3"><i class="fa-solid fa-chart-line text-primary me-1"></i>Activity Over Time (Last 14 Days)</h5>
+                <div style="position:relative;height:260px"><canvas id="activityTimelineChart"></canvas></div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card p-3 h-100 ira-fade-in">
+                <h5 class="mb-3"><i class="fa-solid fa-chart-simple text-primary me-1"></i>Top Actions Breakdown</h5>
+                <div style="position:relative;height:260px"><canvas id="actionBreakdownChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Database Table Row Counts -->
+    <div class="card p-3 mb-4 ira-fade-in">
+        <h5 class="mb-3"><i class="fa-solid fa-table text-primary me-2"></i>SQLite Table Row Counts</h5>
+        <div class="row g-2">
+            @foreach (var tc in st.TableCounts)
+            {
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="border rounded p-2 text-center bg-light">
+                        <div class="fw-bold">@tc.RowCount</div>
+                        <div class="text-muted" style="font-size:.72rem">@tc.TableName</div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Recruiter Activity Leaderboard -->
+    <div class="card p-3 mb-4 ira-fade-in">
+        <h5 class="mb-3"><i class="fa-solid fa-trophy text-warning me-2"></i>Recruiter Activity Leaderboard</h5>
+        @if (Model.Leaderboard.Count == 0)
+        {
+            <div class="small text-muted">No staff activity recorded yet.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Actor</th>
+                            <th class="text-center">Resumes</th>
+                            <th class="text-center">Evaluations</th>
+                            <th class="text-center">Reviews / Notes</th>
+                            <th class="text-center">Apps Moved</th>
+                            <th class="text-center">JDs Created</th>
+                            <th class="text-end">Total Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Leaderboard)
+                        {
+                            <tr>
+                                <td><a asp-action="Trace" asp-route-actor="@row.Actor" class="fw-semibold text-decoration-none">@row.Actor</a></td>
+                                <td class="text-center">@row.ResumesProcessed</td>
+                                <td class="text-center">@row.EvaluationsRun</td>
+                                <td class="text-center">@row.ReviewsOrNotes</td>
+                                <td class="text-center">@row.ApplicationsMoved</td>
+                                <td class="text-center">@row.JobsCreated</td>
+                                <td class="text-end fw-bold">@row.TotalActions</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <!-- Recent AI Calls -->
+    <div class="card p-3 ira-fade-in">
+        <h5 class="mb-3"><i class="fa-solid fa-clock-rotate-left text-primary me-2"></i>Recent AI Invocations</h5>
+        @if (ai.RecentCalls.Count == 0)
+        {
+            <div class="small text-muted">No LLM invocations logged since telemetry was enabled.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Time (UTC)</th>
+                            <th>Feature</th>
+                            <th>Model</th>
+                            <th>Duration</th>
+                            <th>Status</th>
+                            <th>Error</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var call in ai.RecentCalls)
+                        {
+                            <tr>
+                                <td class="small text-nowrap">@call.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td><span class="badge bg-primary-subtle text-primary-emphasis border">@call.Feature</span></td>
+                                <td class="small"><code>@call.Model</code></td>
+                                <td class="small text-nowrap">@call.DurationMs ms</td>
+                                <td>
+                                    @if (call.Success && !call.UsedFallback)
+                                    {
+                                        <span class="badge bg-success">Live OK</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-warning text-dark">Fallback</span>
+                                    }
+                                </td>
+                                <td class="small text-danger">@call.ErrorSnippet</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script>
+        const testBtn = document.getElementById('testAiBtn');
+        const banner = document.getElementById('testAiBanner');
+        testBtn?.addEventListener('click', async () => {
+            testBtn.disabled = true;
+            testBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing…';
+            banner.classList.add('d-none');
+            try {
+                const resp = await fetch('/Admin/TestAi', { method: 'POST' });
+                const data = await resp.json();
+                banner.className = `alert ${data.success ? 'alert-success' : 'alert-warning'} mb-3`;
+                banner.textContent = '';
+                const strong = document.createElement('strong');
+                strong.textContent = data.success ? 'AI Connection OK: ' : 'AI Connection Warning: ';
+                banner.appendChild(strong);
+                banner.appendChild(document.createTextNode(data.message || ''));
+            } catch (err) {
+                banner.className = 'alert alert-danger mb-3';
+                banner.textContent = `Test request failed: ${err.message}`;
+            } finally {
+                testBtn.disabled = false;
+                testBtn.innerHTML = '<i class="fa-solid fa-plug-circle-check me-1"></i>Test AI Connection';
+            }
+        });
+
+        @if (Model is not null)
+        {
+            <text>
+            if (document.getElementById('aiFeatureChart')) {
+                new Chart(document.getElementById('aiFeatureChart'), {
+                    type: 'bar',
+                    data: {
+                        labels: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Ai.ByFeature.Select(x => x.Feature))),
+                        datasets: [
+                            {
+                                label: 'Live Success',
+                                data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Ai.ByFeature.Select(x => x.LiveSuccessCount))),
+                                backgroundColor: '#107C10',
+                                borderRadius: 4
+                            },
+                            {
+                                label: 'Fallback / Error',
+                                data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Ai.ByFeature.Select(x => x.FallbackOrErrorCount))),
+                                backgroundColor: '#FFB900',
+                                borderRadius: 4
+                            }
+                        ]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } } }
+                });
+            }
+
+            if (document.getElementById('aiLiveChart')) {
+                new Chart(document.getElementById('aiLiveChart'), {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Live Success', 'Fallback / Error'],
+                        datasets: [{
+                            data: [@Model.Ai.LiveSuccessCount, @Model.Ai.FallbackOrErrorCount],
+                            backgroundColor: ['#107C10', '#FFB900']
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+                });
+            }
+
+            new Chart(document.getElementById('activityTimelineChart'), {
+                type: 'line',
+                data: {
+                    labels: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActivityTimeline.Select(x => x.Date))),
+                    datasets: [
+                        { label: 'Resumes', data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActivityTimeline.Select(x => x.Uploads))), borderColor: '#f59e0b', tension: 0.35 },
+                        { label: 'Applications', data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActivityTimeline.Select(x => x.Applications))), borderColor: '#22c55e', tension: 0.35 },
+                        { label: 'Evaluations', data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActivityTimeline.Select(x => x.Evaluations))), borderColor: '#e7c998', tension: 0.35 },
+                        { label: 'Logins', data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActivityTimeline.Select(x => x.Logins))), borderColor: '#ea580c', tension: 0.35 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+            });
+
+            new Chart(document.getElementById('actionBreakdownChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActionBreakdown.Select(x => x.Action))),
+                    datasets: [{
+                        data: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActionBreakdown.Select(x => x.Count))),
+                        backgroundColor: ['#f59e0b', '#ea580c', '#e7c998', '#22c55e', '#fbbf24', '#d97706', '#a89f91', '#b45309']
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } } } }
+            });
+            </text>
+        }
+    </script>
+}

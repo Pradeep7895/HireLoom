@@ -1,0 +1,879 @@
+@model Recruitment.Web.Models.CandidateListViewModel
+@using System.Text.Json
+@using System.Text.Json.Serialization
+@{
+    ViewData["Title"] = "Candidates";
+    var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+}
+
+<div class="ira-page-header">
+    <div>
+        <h2 class="ira-page-title">Candidate Dashboard</h2>
+        <p class="ira-page-subtitle"><span id="candCountLabel">@Model.Candidates.Count</span> candidate(s) indexed. Filter, run AI talent search, compare side-by-side, or inspect profiles with private notes.</p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <div class="btn-group btn-group-sm" role="group" aria-label="View mode">
+            <button type="button" class="btn btn-primary" id="viewCardsBtn" title="Card view">
+                <i class="fa-solid fa-grip"></i> Cards
+            </button>
+            <button type="button" class="btn btn-outline-primary" id="viewTableBtn" title="Table view">
+                <i class="fa-solid fa-table-list"></i> Table
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (Model.Candidates.Count == 0)
+{
+    <div class="alert alert-info d-flex align-items-center gap-2">
+        <i class="fa-solid fa-circle-info"></i>
+        No candidates yet. <a asp-controller="Resume" asp-action="Index">Upload resumes</a> to get started.
+    </div>
+}
+else
+{
+    <!-- AI Natural-Language Semantic Talent Search -->
+    <div class="card p-3 mb-3 border-primary-subtle">
+        <form id="aiSearchForm" class="row g-2 align-items-center">
+            <div class="col">
+                <div class="input-group">
+                    <span class="input-group-text bg-primary-subtle text-primary border-primary-subtle">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    </span>
+                    <input id="aiSearchInput" class="form-control" placeholder="AI Talent Search: e.g. 'senior backend engineer with Azure and SQL experience'" />
+                </div>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary" id="aiSearchBtn">
+                    <i class="fa-solid fa-magnifying-glass me-1"></i>Search
+                </button>
+                <button type="button" class="btn btn-outline-secondary d-none" id="aiSearchClearBtn">Clear</button>
+            </div>
+        </form>
+        <div id="aiSearchBanner" class="small text-muted mt-2 d-none"></div>
+    </div>
+
+    <!-- Multi-Facet Filters & Sort Bar -->
+    <div class="card p-3 mb-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small text-muted mb-1">Name / Email / Skill</label>
+                <input id="fSkill" class="form-control form-control-sm" placeholder="e.g. C#, React, Asha…" />
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Proficiency</label>
+                <select id="fProficiency" class="form-select form-select-sm">
+                    <option value="">Any level</option>
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Expert">Expert</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Work Mode</label>
+                <select id="fWorkMode" class="form-select form-select-sm">
+                    <option value="">Any mode</option>
+                    <option value="Remote">Remote</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="Onsite">Onsite</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Location</label>
+                <input id="fLocation" class="form-control form-control-sm" placeholder="e.g. Bengaluru" />
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small text-muted mb-1">Notice Period</label>
+                <input id="fNotice" class="form-control form-control-sm" placeholder="e.g. Immediate, 30 days" />
+            </div>
+            <div class="col-4 col-md-2">
+                <label class="form-label small text-muted mb-1">Min Yrs</label>
+                <input id="fMinExp" type="number" step="0.5" min="0" class="form-control form-control-sm" placeholder="0" />
+            </div>
+            <div class="col-4 col-md-2">
+                <label class="form-label small text-muted mb-1">Max Yrs</label>
+                <input id="fMaxExp" type="number" step="0.5" min="0" class="form-control form-control-sm" placeholder="Any" />
+            </div>
+            <div class="col-4 col-md-2">
+                <label class="form-label small text-muted mb-1">Sort by</label>
+                <select id="fSort" class="form-select form-select-sm">
+                    <option value="newest">Newest</option>
+                    <option value="complete">Most Complete</option>
+                    <option value="experience">Most Experienced</option>
+                    <option value="rating">Highest Rated</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <input type="checkbox" class="btn-check" id="fOpenToWork" autocomplete="off" />
+                <label class="btn btn-sm btn-outline-success" for="fOpenToWork">
+                    <i class="fa-solid fa-circle-dot me-1"></i>Open to Work
+                </label>
+            </div>
+            <div class="col-auto ms-auto">
+                <button type="button" class="btn btn-sm btn-link text-muted" id="fResetBtn">Reset filters</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="candEmptyFiltered" class="alert alert-light border text-center py-4 d-none">
+        <i class="fa-solid fa-filter-circle-xmark text-muted me-2"></i>No candidates match your current filters.
+    </div>
+
+    <!-- Card View -->
+    <div class="row g-3" id="candCardGrid"></div>
+
+    <!-- Table View -->
+    <div class="card overflow-hidden d-none" id="candTableWrap">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:36px"></th>
+                        <th>Candidate</th>
+                        <th>Exp</th>
+                        <th>Location / Mode</th>
+                        <th>Rating &amp; Tags</th>
+                        <th>Completeness</th>
+                        <th>Top Skills</th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="candTableBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Floating Compare Selected Bar -->
+    <div id="compareBar" class="position-fixed bottom-0 start-50 translate-middle-x mb-3 px-3 py-2 rounded-pill shadow-lg bg-dark text-white d-none align-items-center gap-3" style="z-index:1040">
+        <span class="small"><i class="fa-solid fa-code-compare me-1 text-info"></i><strong id="compareCount">0</strong> selected (max 3)</span>
+        <button type="button" class="btn btn-sm btn-primary rounded-pill px-3" id="openCompareBtn" disabled>Compare Selected</button>
+        <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-2" id="clearCompareBtn" title="Clear selection"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+}
+
+<!-- Recruiter Candidate Detail Slide-Over Drawer -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="candidateDrawer" style="width:540px;max-width:100vw">
+    <div class="offcanvas-header border-bottom">
+        <div class="d-flex align-items-center gap-2">
+            <span id="drawerAvatar" class="ira-user-avatar" style="width:42px;height:42px;font-size:1.1rem;background:var(--ira-primary);color:#fff">?</span>
+            <div>
+                <h5 class="offcanvas-title mb-0" id="drawerName">Candidate</h5>
+                <small class="text-muted" id="drawerSubtitle"></small>
+            </div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+    </div>
+    <div class="offcanvas-body">
+        <div id="drawerContacts" class="d-flex flex-wrap gap-2 mb-2"></div>
+        <div id="drawerSocial" class="d-flex flex-wrap gap-2 mb-3"></div>
+        <div id="drawerPrefs" class="mb-3"></div>
+
+        <!-- Completeness -->
+        <div id="drawerCompleteness" class="mb-3"></div>
+
+        <!-- Resume preview & download -->
+        <div id="drawerResume" class="mb-3"></div>
+
+        <!-- Private Recruiter Rating, Tags & Notes -->
+        <div class="card border-warning-subtle bg-warning-subtle bg-opacity-25 mb-3">
+            <div class="card-body py-2 px-3">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small fw-semibold"><i class="fa-solid fa-lock text-warning me-1"></i>Private Recruiter Review</span>
+                    <span class="small text-muted" id="reviewSaveStatus"></span>
+                </div>
+
+                <!-- Star Rating -->
+                <div class="d-flex align-items-center gap-1 mb-2" id="drawerStars" aria-label="Candidate star rating">
+                    @for (int i = 1; i <= 5; i++)
+                    {
+                        <button type="button" class="btn btn-sm p-0 border-0 bg-transparent star-btn fs-5" data-star="@i" title="@i star(s)">
+                            <i class="fa-regular fa-star text-muted"></i>
+                        </button>
+                    }
+                    <button type="button" class="btn btn-link btn-sm text-muted ms-1 p-0" id="clearStarBtn" style="font-size:.75rem">Clear</button>
+                </div>
+
+                <!-- Custom Tags -->
+                <div class="d-flex flex-wrap gap-1 mb-2" id="drawerTags"></div>
+                <div class="input-group input-group-sm mb-3">
+                    <input id="newTagInput" class="form-control" placeholder="Add tag (e.g. Strong SQL, Tier 1)…" maxlength="40" />
+                    <button type="button" class="btn btn-outline-secondary" id="addTagBtn">Add</button>
+                </div>
+
+                <!-- Private Notes Thread -->
+                <div class="small fw-semibold mb-1"><i class="fa-regular fa-note-sticky me-1"></i>Notes Thread <span class="text-muted fw-normal">(never visible to candidate)</span></div>
+                <div class="input-group input-group-sm mb-2">
+                    <textarea id="newNoteInput" class="form-control" rows="2" placeholder="Write a private interview or screening note…"></textarea>
+                    <button type="button" class="btn btn-warning text-dark" id="addNoteBtn">Save</button>
+                </div>
+                <div id="drawerNotesList" class="d-flex flex-column gap-2" style="max-height:220px;overflow-y:auto"></div>
+            </div>
+        </div>
+
+        <!-- Quick evaluate -->
+        @if (Model.Jobs.Count > 0)
+        {
+            <div class="card bg-light border-0 mb-3">
+                <div class="card-body py-2 px-3">
+                    <div class="small fw-semibold mb-2"><i class="fa-solid fa-bolt text-primary me-1"></i>Quick Evaluate Against Job</div>
+                    <form asp-controller="Ranking" asp-action="Evaluate" method="post" class="d-flex gap-2">
+                        @Html.AntiForgeryToken()
+                        <select name="jobId" class="form-select form-select-sm" required>
+                            @foreach (var j in Model.Jobs)
+                            {
+                                <option value="@j.Id">@j.Title</option>
+                            }
+                        </select>
+                        <input type="hidden" name="shortlistSize" value="5" />
+                        <button type="submit" class="btn btn-primary btn-sm flex-shrink-0">Evaluate</button>
+                    </form>
+                </div>
+            </div>
+        }
+
+        <h6 class="text-muted text-uppercase small mb-2">Skills</h6>
+        <div id="drawerSkills" class="mb-3"></div>
+
+        <h6 class="text-muted text-uppercase small mb-2">Experience Timeline</h6>
+        <div id="drawerExperience" class="mb-3"></div>
+
+        <h6 class="text-muted text-uppercase small mb-2">Education</h6>
+        <div id="drawerEducation" class="mb-3"></div>
+
+        <h6 class="text-muted text-uppercase small mb-2">Certifications</h6>
+        <div id="drawerCerts"></div>
+    </div>
+</div>
+
+<!-- Side-by-Side Candidate Comparison Modal -->
+<div class="modal fade" id="compareModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fa-solid fa-code-compare text-primary me-2"></i>Side-by-Side Candidate Comparison</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="compareModalBody"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Inline Resume Preview Modal -->
+<div class="modal fade" id="resumePreviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered" style="height:88vh">
+        <div class="modal-content h-100">
+            <div class="modal-header py-2">
+                <h6 class="modal-title mb-0" id="resumePreviewTitle">Resume Preview</h6>
+                <div class="d-flex align-items-center gap-2">
+                    <a id="resumePreviewDownload" class="btn btn-sm btn-outline-primary" href="#"><i class="fa-solid fa-download me-1"></i>Download</a>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+            </div>
+            <div class="modal-body p-0">
+                <iframe id="resumePreviewFrame" src="about:blank" style="width:100%;height:100%;border:0" title="Resume Preview"></iframe>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    const initialCandidates = @Html.Raw(JsonSerializer.Serialize(Model.Candidates, jsonOptions));
+    if (!initialCandidates.length) return;
+
+    const initialReviews = @Html.Raw(JsonSerializer.Serialize(Model.Reviews, jsonOptions));
+    const reviewMap = new Map(initialReviews.map(r => [r.candidateId, r]));
+    const candMap = new Map(initialCandidates.map((c, idx) => [c.id, { ...c, _origIndex: idx }]));
+
+    let activeSearchHits = null; // null = showing all candidates; Map<id, {score, snippet}> when AI search active
+    let viewMode = 'cards';
+    const selectedCompare = new Set();
+    let activeCandidateId = null;
+
+    const esc = (s) => (s ?? '').toString()
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    const getReview = (id) => reviewMap.get(id) || { candidateId: id, starRating: 0, tags: [], notes: [] };
+
+    const starsHtml = (rating) => {
+        if (!rating) return '<span class="text-muted small">Unrated</span>';
+        let html = '';
+        for (let i = 1; i <= 5; i++) {
+            html += `<i class="${i <= rating ? 'fa-solid text-warning' : 'fa-regular text-muted'} fa-star"></i>`;
+        }
+        return html;
+    };
+
+    const getFilteredCandidates = () => {
+        const skillQ = (document.getElementById('fSkill')?.value || '').trim().toLowerCase();
+        const profQ = document.getElementById('fProficiency')?.value || '';
+        const modeQ = document.getElementById('fWorkMode')?.value || '';
+        const locQ = (document.getElementById('fLocation')?.value || '').trim().toLowerCase();
+        const noticeQ = (document.getElementById('fNotice')?.value || '').trim().toLowerCase();
+        const minExp = parseFloat(document.getElementById('fMinExp')?.value);
+        const maxExp = parseFloat(document.getElementById('fMaxExp')?.value);
+        const openOnly = document.getElementById('fOpenToWork')?.checked || false;
+        const sortBy = document.getElementById('fSort')?.value || 'newest';
+
+        let list = Array.from(candMap.values());
+        if (activeSearchHits) {
+            list = list.filter(c => activeSearchHits.has(c.id));
+        }
+
+        list = list.filter(c => {
+            const jp = c.jobPreferences || {};
+            if (openOnly && !jp.openToWork) return false;
+            if (modeQ && jp.preferredWorkMode !== modeQ) return false;
+            if (locQ && !(c.location || '').toLowerCase().includes(locQ) && !(jp.preferredLocations || '').toLowerCase().includes(locQ)) return false;
+            if (noticeQ && !(jp.noticePeriod || '').toLowerCase().includes(noticeQ)) return false;
+            if (!isNaN(minExp) && c.totalYearsExperience < minExp) return false;
+            if (!isNaN(maxExp) && c.totalYearsExperience > maxExp) return false;
+
+            const details = (c.skillDetails && c.skillDetails.length)
+                ? c.skillDetails
+                : (c.skills || []).map(n => ({ name: n, proficiency: 'Intermediate' }));
+
+            if (skillQ) {
+                const hitText = `${c.fullName || ''} ${c.email || ''} ${c.headline || ''} ${(c.skills || []).join(' ')}`.toLowerCase();
+                if (!hitText.includes(skillQ)) return false;
+                if (profQ && !details.some(s => (s.name || '').toLowerCase().includes(skillQ) && (s.proficiency || 'Intermediate') === profQ)) {
+                    return false;
+                }
+            } else if (profQ) {
+                if (!details.some(s => (s.proficiency || 'Intermediate') === profQ)) return false;
+            }
+
+            return true;
+        });
+
+        if (activeSearchHits) {
+            list.sort((a, b) => (activeSearchHits.get(b.id)?.score || 0) - (activeSearchHits.get(a.id)?.score || 0));
+        } else if (sortBy === 'complete') {
+            list.sort((a, b) => (b.completeness?.score || 0) - (a.completeness?.score || 0));
+        } else if (sortBy === 'experience') {
+            list.sort((a, b) => (b.totalYearsExperience || 0) - (a.totalYearsExperience || 0));
+        } else if (sortBy === 'rating') {
+            list.sort((a, b) => (getReview(b.id).starRating || 0) - (getReview(a.id).starRating || 0));
+        } else {
+            list.sort((a, b) => a._origIndex - b._origIndex);
+        }
+
+        return list;
+    };
+
+    const updateCompareBar = () => {
+        const bar = document.getElementById('compareBar');
+        const countEl = document.getElementById('compareCount');
+        const btn = document.getElementById('openCompareBtn');
+        const n = selectedCompare.size;
+        countEl.textContent = n;
+        btn.disabled = n < 2;
+        bar.classList.toggle('d-none', n === 0);
+        bar.classList.toggle('d-flex', n > 0);
+    };
+
+    const toggleCompare = (id, checked) => {
+        if (checked) {
+            if (selectedCompare.size >= 3) {
+                alert('You can compare up to 3 candidates at a time.');
+                render();
+                return;
+            }
+            selectedCompare.add(id);
+        } else {
+            selectedCompare.delete(id);
+        }
+        updateCompareBar();
+    };
+
+    const render = () => {
+        const list = getFilteredCandidates();
+        document.getElementById('candCountLabel').textContent = list.length;
+        document.getElementById('candEmptyFiltered').classList.toggle('d-none', list.length > 0);
+
+        const cardGrid = document.getElementById('candCardGrid');
+        const tableWrap = document.getElementById('candTableWrap');
+        const tableBody = document.getElementById('candTableBody');
+
+        cardGrid.classList.toggle('d-none', viewMode !== 'cards');
+        tableWrap.classList.toggle('d-none', viewMode !== 'table');
+
+        if (viewMode === 'cards') {
+            cardGrid.innerHTML = list.map(c => {
+                const score = c.completeness?.score ?? 0;
+                const rev = getReview(c.id);
+                const hit = activeSearchHits?.get(c.id);
+                const checked = selectedCompare.has(c.id) ? 'checked' : '';
+                const jp = c.jobPreferences || {};
+                return `
+                <div class="col-md-6 col-xl-4">
+                    <div class="card p-3 h-100 ira-card-hover ira-fade-in position-relative">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div class="d-flex align-items-center gap-2 cand-open-trigger" role="button" data-id="${c.id}" style="cursor:pointer">
+                                <span class="ira-user-avatar" style="background:var(--ira-primary);color:#fff">${esc((c.fullName || '?')[0].toUpperCase())}</span>
+                                <div>
+                                    <div class="fw-semibold">${esc(c.fullName)}</div>
+                                    <div class="text-muted small">${esc(c.headline || c.location || '—')}</div>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-column align-items-end gap-1">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-light text-dark border" title="Profile completeness">${score}%</span>
+                                    <input type="checkbox" class="form-check-input m-0 compare-check" data-id="${c.id}" ${checked} title="Select to compare" />
+                                </div>
+                                ${jp.openToWork ? '<span class="badge bg-success" style="font-size:.65rem">Open to Work</span>' : ''}
+                            </div>
+                        </div>
+                        ${hit ? `<div class="alert alert-primary py-1 px-2 small mb-2"><strong>${hit.score}% semantic match</strong><div class="text-muted text-truncate">${esc(hit.snippet)}</div></div>` : ''}
+                        <div class="mb-2 d-flex flex-wrap gap-1 align-items-center">
+                            <span class="badge bg-light text-dark border"><i class="fa-solid fa-briefcase me-1"></i>${c.totalYearsExperience} yrs</span>
+                            ${jp.preferredWorkMode ? `<span class="badge bg-info-subtle text-info-emphasis border">${esc(jp.preferredWorkMode)}</span>` : ''}
+                            ${rev.starRating ? `<span class="small ms-1">${starsHtml(rev.starRating)}</span>` : ''}
+                            ${rev.notes?.length ? `<span class="badge bg-warning-subtle text-dark border" title="Private notes"><i class="fa-regular fa-note-sticky me-1"></i>${rev.notes.length}</span>` : ''}
+                        </div>
+                        ${rev.tags?.length ? `<div class="mb-2">${rev.tags.map(t => `<span class="badge rounded-pill bg-secondary-subtle text-dark me-1 mb-1">${esc(t)}</span>`).join('')}</div>` : ''}
+                        <div class="mb-2">
+                            ${(c.skills || []).slice(0, 8).map(s => `<span class="badge bg-primary-subtle text-primary-emphasis border me-1 mb-1">${esc(s)}</span>`).join('')}
+                        </div>
+                        <div class="mt-auto pt-2 border-top d-flex justify-content-between align-items-center small text-primary cand-open-trigger" role="button" data-id="${c.id}" style="cursor:pointer">
+                            <span>View profile &amp; notes</span>
+                            <i class="fa-solid fa-chevron-right"></i>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        } else {
+            tableBody.innerHTML = list.map(c => {
+                const score = c.completeness?.score ?? 0;
+                const rev = getReview(c.id);
+                const hit = activeSearchHits?.get(c.id);
+                const checked = selectedCompare.has(c.id) ? 'checked' : '';
+                const jp = c.jobPreferences || {};
+                return `
+                <tr>
+                    <td><input type="checkbox" class="form-check-input compare-check" data-id="${c.id}" ${checked} /></td>
+                    <td>
+                        <div class="fw-semibold">${esc(c.fullName)} ${jp.openToWork ? '<span class="badge bg-success ms-1" style="font-size:.62rem">Open</span>' : ''}</div>
+                        <div class="text-muted small">${esc(c.email || c.headline || '—')}</div>
+                        ${hit ? `<span class="badge bg-primary mt-1">${hit.score}% AI match</span>` : ''}
+                    </td>
+                    <td class="text-nowrap">${c.totalYearsExperience} yrs</td>
+                    <td class="small">
+                        <div>${esc(c.location || '—')}</div>
+                        <div class="text-muted">${esc(jp.preferredWorkMode || '')}${jp.noticePeriod ? ' · ' + esc(jp.noticePeriod) : ''}</div>
+                    </td>
+                    <td class="small">
+                        <div>${starsHtml(rev.starRating)}</div>
+                        <div>${(rev.tags || []).map(t => `<span class="badge rounded-pill bg-secondary-subtle text-dark me-1">${esc(t)}</span>`).join('')}</div>
+                    </td>
+                    <td style="min-width:110px">
+                        <div class="small fw-semibold">${score}%</div>
+                        <div class="progress" style="height:5px"><div class="progress-bar" style="width:${score}%"></div></div>
+                    </td>
+                    <td>${(c.skills || []).slice(0, 4).map(s => `<span class="badge bg-primary-subtle text-primary-emphasis border me-1 mb-1">${esc(s)}</span>`).join('')}</td>
+                    <td class="text-end"><button type="button" class="btn btn-sm btn-outline-primary cand-open-trigger" data-id="${c.id}">Inspect</button></td>
+                </tr>`;
+            }).join('');
+        }
+
+        document.querySelectorAll('.compare-check').forEach(cb => {
+            cb.addEventListener('change', (e) => {
+                e.stopPropagation();
+                toggleCompare(cb.dataset.id, cb.checked);
+            });
+        });
+        document.querySelectorAll('.cand-open-trigger').forEach(el => {
+            el.addEventListener('click', () => openDrawer(el.dataset.id));
+        });
+    };
+
+    // ----- View Toggle & Filter Events -----
+    document.getElementById('viewCardsBtn').addEventListener('click', () => {
+        viewMode = 'cards';
+        document.getElementById('viewCardsBtn').className = 'btn btn-primary';
+        document.getElementById('viewTableBtn').className = 'btn btn-outline-primary';
+        render();
+    });
+    document.getElementById('viewTableBtn').addEventListener('click', () => {
+        viewMode = 'table';
+        document.getElementById('viewTableBtn').className = 'btn btn-primary';
+        document.getElementById('viewCardsBtn').className = 'btn btn-outline-primary';
+        render();
+    });
+
+    ['fSkill', 'fProficiency', 'fWorkMode', 'fLocation', 'fNotice', 'fMinExp', 'fMaxExp', 'fSort', 'fOpenToWork']
+        .forEach(id => {
+            const el = document.getElementById(id);
+            el?.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', render);
+        });
+
+    document.getElementById('fResetBtn').addEventListener('click', () => {
+        ['fSkill', 'fProficiency', 'fWorkMode', 'fLocation', 'fNotice', 'fMinExp', 'fMaxExp'].forEach(id => document.getElementById(id).value = '');
+        document.getElementById('fSort').value = 'newest';
+        document.getElementById('fOpenToWork').checked = false;
+        render();
+    });
+
+    // ----- AI Semantic Talent Search -----
+    const aiForm = document.getElementById('aiSearchForm');
+    const aiInput = document.getElementById('aiSearchInput');
+    const aiClear = document.getElementById('aiSearchClearBtn');
+    const aiBanner = document.getElementById('aiSearchBanner');
+
+    aiForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = aiInput.value.trim();
+        if (!q) return;
+        const btn = document.getElementById('aiSearchBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Searching…';
+        try {
+            const resp = await fetch(`/Candidate/Search?q=${encodeURIComponent(q)}&topK=20`);
+            if (!resp.ok) throw new Error('Search failed');
+            const hits = await resp.json();
+            activeSearchHits = new Map(hits.map(h => [h.candidate.id, { score: h.score, snippet: h.snippet }]));
+            hits.forEach(h => {
+                if (!candMap.has(h.candidate.id)) candMap.set(h.candidate.id, { ...h.candidate, _origIndex: candMap.size });
+            });
+            aiClear.classList.remove('d-none');
+            aiBanner.classList.remove('d-none');
+            aiBanner.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles text-primary me-1"></i>Showing <strong>${hits.length}</strong> semantic match(es) for "<em>${esc(q)}</em>" ranked by vector similarity.`;
+            render();
+        } catch (err) {
+            aiBanner.classList.remove('d-none');
+            aiBanner.innerHTML = `<span class="text-danger">AI search failed: ${esc(err.message)}</span>`;
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-magnifying-glass me-1"></i>Search';
+        }
+    });
+
+    aiClear.addEventListener('click', () => {
+        activeSearchHits = null;
+        aiInput.value = '';
+        aiClear.classList.add('d-none');
+        aiBanner.classList.add('d-none');
+        render();
+    });
+
+    // ----- Side-by-Side Comparison Modal -----
+    const compareModal = new bootstrap.Modal(document.getElementById('compareModal'));
+    document.getElementById('clearCompareBtn').addEventListener('click', () => {
+        selectedCompare.clear();
+        updateCompareBar();
+        render();
+    });
+    document.getElementById('openCompareBtn').addEventListener('click', () => {
+        const picked = Array.from(selectedCompare).map(id => candMap.get(id)).filter(Boolean);
+        if (picked.length < 2) return;
+
+        const allSkills = Array.from(new Set(picked.flatMap(c => (c.skillDetails?.length ? c.skillDetails.map(s => s.name) : c.skills || [])))).sort();
+        const skillLevel = (c, skillName) => {
+            const detail = (c.skillDetails || []).find(s => (s.name || '').toLowerCase() === skillName.toLowerCase());
+            if (detail) return `<span class="badge ${detail.proficiency === 'Expert' ? 'bg-success' : detail.proficiency === 'Beginner' ? 'bg-secondary' : 'bg-primary'}">${esc(detail.proficiency || 'Intermediate')}</span>`;
+            if ((c.skills || []).some(s => s.toLowerCase() === skillName.toLowerCase())) return '<span class="badge bg-primary">Yes</span>';
+            return '<span class="text-muted">—</span>';
+        };
+
+        const row = (label, fn) => `<tr><th class="table-light small text-nowrap">${label}</th>${picked.map(c => `<td class="small">${fn(c)}</td>`).join('')}</tr>`;
+        const colHeader = picked.map(c => `<th><div class="fw-bold">${esc(c.fullName)}</div><div class="small text-muted fw-normal">${esc(c.headline || c.email || '')}</div></th>`).join('');
+
+        document.getElementById('compareModalBody').innerHTML = `
+            <div class="table-responsive">
+                <table class="table table-bordered align-middle mb-3">
+                    <thead class="table-light"><tr><th style="width:160px">Attribute</th>${colHeader}</tr></thead>
+                    <tbody>
+                        ${row('Experience', c => `<strong>${c.totalYearsExperience} yrs</strong>`)}
+                        ${row('Completeness', c => `${c.completeness?.score ?? 0}%`)}
+                        ${row('Recruiter Rating', c => starsHtml(getReview(c.id).starRating))}
+                        ${row('Open to Work', c => c.jobPreferences?.openToWork ? '<span class="badge bg-success">Yes</span>' : '<span class="text-muted">No</span>')}
+                        ${row('Work Mode', c => esc(c.jobPreferences?.preferredWorkMode || '—'))}
+                        ${row('Location', c => esc(c.location || '—'))}
+                        ${row('Notice Period', c => esc(c.jobPreferences?.noticePeriod || '—'))}
+                        ${row('Expected Salary', c => esc(c.jobPreferences?.expectedSalaryRange || '—'))}
+                        ${row('Social Links', c => {
+                            const sl = c.socialLinks || {};
+                            const links = [];
+                            if (sl.gitHubUrl) links.push(`<a href="${esc(sl.gitHubUrl)}" target="_blank" rel="noopener">GitHub</a>`);
+                            if (sl.linkedInUrl) links.push(`<a href="${esc(sl.linkedInUrl)}" target="_blank" rel="noopener">LinkedIn</a>`);
+                            if (sl.portfolioUrl) links.push(`<a href="${esc(sl.portfolioUrl)}" target="_blank" rel="noopener">Portfolio</a>`);
+                            return links.length ? links.join(' · ') : '—';
+                        })}
+                        ${row('Education', c => (c.education || []).map(e => `<div>${esc(e.degree)} · ${esc(e.institution)}</div>`).join('') || '—')}
+                        ${row('Certifications', c => (c.certifications || []).map(x => `<div>${esc(x.name)}</div>`).join('') || '—')}
+                    </tbody>
+                </table>
+            </div>
+            <h6 class="small text-muted text-uppercase mb-2">Skill Proficiency Matrix</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle mb-0">
+                    <thead class="table-light"><tr><th style="width:160px">Skill</th>${picked.map(c => `<th>${esc(c.fullName)}</th>`).join('')}</tr></thead>
+                    <tbody>
+                        ${allSkills.length ? allSkills.map(sk => `<tr><td class="small fw-semibold">${esc(sk)}</td>${picked.map(c => `<td>${skillLevel(c, sk)}</td>`).join('')}</tr>`).join('') : '<tr><td colspan="4" class="text-muted small">No skills listed.</td></tr>'}
+                    </tbody>
+                </table>
+            </div>`;
+        compareModal.show();
+    });
+
+    // ----- Inline Resume Preview Modal -----
+    const previewModalEl = document.getElementById('resumePreviewModal');
+    const previewModal = new bootstrap.Modal(previewModalEl);
+    previewModalEl.addEventListener('hidden.bs.modal', () => {
+        document.getElementById('resumePreviewFrame').src = 'about:blank';
+    });
+
+    const openPreview = (resumeId, fileName) => {
+        document.getElementById('resumePreviewTitle').textContent = fileName || 'Resume Preview';
+        document.getElementById('resumePreviewDownload').href = `/Candidate/Resume/${encodeURIComponent(resumeId)}`;
+        document.getElementById('resumePreviewFrame').src = `/Candidate/Resume/${encodeURIComponent(resumeId)}?inline=true`;
+        previewModal.show();
+    };
+
+    // ----- Detail Drawer + Private Recruiter Review -----
+    const drawerEl = document.getElementById('candidateDrawer');
+    const offcanvas = new bootstrap.Offcanvas(drawerEl);
+    const saveStatus = document.getElementById('reviewSaveStatus');
+
+    const renderReviewSection = (review) => {
+        const rating = review.starRating || 0;
+        document.querySelectorAll('#drawerStars .star-btn').forEach(btn => {
+            const val = parseInt(btn.dataset.star, 10);
+            const icon = btn.querySelector('i');
+            icon.className = val <= rating ? 'fa-solid fa-star text-warning' : 'fa-regular fa-star text-muted';
+        });
+
+        const tags = review.tags || [];
+        document.getElementById('drawerTags').innerHTML = tags.length
+            ? tags.map(t => `<span class="badge rounded-pill bg-secondary text-white d-inline-flex align-items-center gap-1">${esc(t)}<button type="button" class="btn-close btn-close-white remove-tag-btn" data-tag="${esc(t)}" style="font-size:.5rem" aria-label="Remove"></button></span>`).join('')
+            : '<span class="small text-muted">No tags yet.</span>';
+
+        document.querySelectorAll('.remove-tag-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const rev = getReview(activeCandidateId);
+                saveReviewMeta(activeCandidateId, rev.starRating, (rev.tags || []).filter(t => t !== btn.dataset.tag));
+            });
+        });
+
+        const notes = review.notes || [];
+        document.getElementById('drawerNotesList').innerHTML = notes.length
+            ? notes.map(n => `
+                <div class="bg-white border rounded p-2 small">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="fw-semibold">${esc(n.author)}</span>
+                        <span class="text-muted" style="font-size:.7rem">${new Date(n.createdAtUtc).toLocaleString()}
+                            <button type="button" class="btn btn-link text-danger p-0 ms-2 delete-note-btn" data-note-id="${n.id}" title="Delete note"><i class="fa-regular fa-trash-can"></i></button>
+                        </span>
+                    </div>
+                    <div style="white-space:pre-wrap">${esc(n.content)}</div>
+                </div>`).join('')
+            : '<div class="small text-muted">No private notes yet.</div>';
+
+        document.querySelectorAll('.delete-note-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                if (!activeCandidateId) return;
+                const resp = await fetch(`/Candidate/DeleteNote/${encodeURIComponent(activeCandidateId)}?noteId=${encodeURIComponent(btn.dataset.noteId)}`, { method: 'DELETE' });
+                if (resp.ok) {
+                    const updated = await resp.json();
+                    reviewMap.set(activeCandidateId, updated);
+                    renderReviewSection(updated);
+                    render();
+                }
+            });
+        });
+    };
+
+    const saveReviewMeta = async (candidateId, starRating, tags) => {
+        saveStatus.textContent = 'Saving…';
+        const resp = await fetch(`/Candidate/SaveReview/${encodeURIComponent(candidateId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ starRating, tags })
+        });
+        if (resp.ok) {
+            const updated = await resp.json();
+            reviewMap.set(candidateId, updated);
+            renderReviewSection(updated);
+            render();
+            saveStatus.textContent = 'Saved';
+            setTimeout(() => { if (saveStatus.textContent === 'Saved') saveStatus.textContent = ''; }, 1500);
+        } else {
+            saveStatus.textContent = 'Save failed';
+        }
+    };
+
+    document.querySelectorAll('#drawerStars .star-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (!activeCandidateId) return;
+            const rev = getReview(activeCandidateId);
+            saveReviewMeta(activeCandidateId, parseInt(btn.dataset.star, 10), rev.tags || []);
+        });
+    });
+    document.getElementById('clearStarBtn').addEventListener('click', () => {
+        if (!activeCandidateId) return;
+        const rev = getReview(activeCandidateId);
+        saveReviewMeta(activeCandidateId, 0, rev.tags || []);
+    });
+
+    const addTagAction = () => {
+        if (!activeCandidateId) return;
+        const input = document.getElementById('newTagInput');
+        const val = input.value.trim();
+        if (!val) return;
+        const rev = getReview(activeCandidateId);
+        const nextTags = [...(rev.tags || []), val];
+        input.value = '';
+        saveReviewMeta(activeCandidateId, rev.starRating || 0, nextTags);
+    };
+    document.getElementById('addTagBtn').addEventListener('click', addTagAction);
+    document.getElementById('newTagInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); addTagAction(); }
+    });
+
+    document.getElementById('addNoteBtn').addEventListener('click', async () => {
+        if (!activeCandidateId) return;
+        const input = document.getElementById('newNoteInput');
+        const content = input.value.trim();
+        if (!content) return;
+        saveStatus.textContent = 'Saving note…';
+        const resp = await fetch(`/Candidate/AddNote/${encodeURIComponent(activeCandidateId)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content })
+        });
+        if (resp.ok) {
+            const updated = await resp.json();
+            reviewMap.set(activeCandidateId, updated);
+            input.value = '';
+            renderReviewSection(updated);
+            render();
+            saveStatus.textContent = 'Note saved';
+            setTimeout(() => { if (saveStatus.textContent === 'Note saved') saveStatus.textContent = ''; }, 1500);
+        } else {
+            saveStatus.textContent = 'Failed to save note';
+        }
+    });
+
+    const openDrawer = (id) => {
+        const c = candMap.get(id);
+        if (!c) return;
+        activeCandidateId = id;
+        saveStatus.textContent = '';
+
+        document.getElementById('drawerAvatar').textContent = (c.fullName || '?')[0].toUpperCase();
+        document.getElementById('drawerName').textContent = c.fullName;
+        document.getElementById('drawerSubtitle').textContent = `${c.totalYearsExperience} yrs experience${c.location ? ' · ' + c.location : ''}`;
+
+        const contacts = [];
+        if (c.email) contacts.push(`<span class="badge bg-light text-dark border py-2"><i class="fa-regular fa-envelope text-primary me-1"></i>${esc(c.email)}</span>`);
+        if (c.phone) contacts.push(`<span class="badge bg-light text-dark border py-2"><i class="fa-solid fa-phone text-success me-1"></i>${esc(c.phone)}</span>`);
+        if (c.location) contacts.push(`<span class="badge bg-light text-dark border py-2"><i class="fa-solid fa-location-dot text-danger me-1"></i>${esc(c.location)}</span>`);
+        document.getElementById('drawerContacts').innerHTML = contacts.join('');
+
+        const social = [];
+        if (c.socialLinks?.gitHubUrl) social.push(`<a href="${esc(c.socialLinks.gitHubUrl)}" target="_blank" rel="noopener" class="btn btn-outline-dark btn-sm py-0 px-2"><i class="fa-brands fa-github me-1"></i>GitHub</a>`);
+        if (c.socialLinks?.linkedInUrl) social.push(`<a href="${esc(c.socialLinks.linkedInUrl)}" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="fa-brands fa-linkedin me-1"></i>LinkedIn</a>`);
+        if (c.socialLinks?.portfolioUrl) social.push(`<a href="${esc(c.socialLinks.portfolioUrl)}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm py-0 px-2"><i class="fa-solid fa-globe me-1"></i>Portfolio</a>`);
+        document.getElementById('drawerSocial').innerHTML = social.join('');
+
+        const jp = c.jobPreferences;
+        const hasPrefs = jp && (jp.openToWork || jp.preferredWorkMode || jp.targetRoles || jp.preferredLocations || jp.noticePeriod || jp.expectedSalaryRange);
+        document.getElementById('drawerPrefs').innerHTML = hasPrefs
+            ? `<div class="card border-0 bg-light"><div class="card-body py-2 px-3 small">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <strong class="text-muted text-uppercase" style="font-size:.7rem">Job Preferences</strong>
+                    ${jp.openToWork ? '<span class="badge bg-success">Open to Work</span>' : ''}
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    ${jp.preferredWorkMode ? `<span><i class="fa-solid fa-laptop-house text-primary me-1"></i>${esc(jp.preferredWorkMode)}</span>` : ''}
+                    ${jp.noticePeriod ? `<span><i class="fa-regular fa-clock text-primary me-1"></i>${esc(jp.noticePeriod)}</span>` : ''}
+                    ${jp.expectedSalaryRange ? `<span><i class="fa-solid fa-wallet text-success me-1"></i>${esc(jp.expectedSalaryRange)}</span>` : ''}
+                </div>
+                ${jp.targetRoles ? `<div class="text-muted mt-1">Roles: ${esc(jp.targetRoles)}</div>` : ''}
+                ${jp.preferredLocations ? `<div class="text-muted">Locations: ${esc(jp.preferredLocations)}</div>` : ''}
+               </div></div>`
+            : '';
+
+        const pct = c.completeness?.score ?? 0;
+        const barColor = pct >= 80 ? '#107C10' : pct >= 50 ? '#0078D4' : '#FFB900';
+        document.getElementById('drawerCompleteness').innerHTML = `
+            <div class="d-flex justify-content-between small mb-1"><span class="text-muted">Profile Completeness</span><strong>${pct}%</strong></div>
+            <div class="progress" style="height:8px;border-radius:999px">
+                <div class="progress-bar" style="width:${pct}%;background:${barColor}"></div>
+            </div>`;
+
+        document.getElementById('drawerResume').innerHTML = c.latestResumeId
+            ? `<div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm flex-fill" id="drawerPreviewBtn">
+                        <i class="fa-regular fa-eye me-1"></i>Preview Inline
+                    </button>
+                    <a href="/Candidate/Resume/${encodeURIComponent(c.latestResumeId)}" class="btn btn-outline-primary btn-sm flex-fill">
+                        <i class="fa-solid fa-download me-1"></i>Download (${esc(c.latestResumeFileName || 'file')})
+                    </a>
+               </div>`
+            : `<div class="small text-muted">No stored resume file linked.</div>`;
+        document.getElementById('drawerPreviewBtn')?.addEventListener('click', () => openPreview(c.latestResumeId, c.latestResumeFileName));
+
+        renderReviewSection(getReview(id));
+        fetch(`/Candidate/Review/${encodeURIComponent(id)}`)
+            .then(r => r.ok ? r.json() : null)
+            .then(fresh => {
+                if (fresh && activeCandidateId === id) {
+                    reviewMap.set(id, fresh);
+                    renderReviewSection(fresh);
+                }
+            }).catch(() => {});
+
+        const details = (c.skillDetails && c.skillDetails.length)
+            ? c.skillDetails
+            : (c.skills || []).map(s => ({ name: s, category: 'Technical', proficiency: 'Intermediate' }));
+        if (!details.length) {
+            document.getElementById('drawerSkills').innerHTML = '<span class="text-muted small">None listed</span>';
+        } else {
+            const grouped = details.reduce((acc, s) => {
+                (acc[s.category] = acc[s.category] || []).push(s);
+                return acc;
+            }, {});
+            document.getElementById('drawerSkills').innerHTML = Object.entries(grouped).map(([cat, list]) =>
+                `<div class="mb-2"><div class="small text-muted mb-1">${esc(cat)}</div>` +
+                list.map(s => `<span class="badge bg-primary-subtle text-primary-emphasis border me-1 mb-1">${esc(s.name)}${s.proficiency ? ` <small class="opacity-75">(${esc(s.proficiency)})</small>` : ''}</span>`).join('') +
+                `</div>`).join('');
+        }
+
+        const exps = c.experiences || [];
+        document.getElementById('drawerExperience').innerHTML = exps.length
+            ? `<div class="ira-timeline">${exps.map(e => `
+                <div class="ira-timeline-item">
+                    <div class="d-flex justify-content-between"><strong>${esc(e.role)}</strong><span class="badge bg-light text-dark border">${e.years} yr</span></div>
+                    <div class="small text-muted">${esc(e.company)}</div>
+                    ${e.description ? `<div class="small text-muted mt-1">${esc(e.description)}</div>` : ''}
+                </div>`).join('')}</div>`
+            : '<span class="text-muted small">No work history extracted.</span>';
+
+        const edus = c.education || [];
+        document.getElementById('drawerEducation').innerHTML = edus.length
+            ? edus.map(e => `<div class="border-start border-3 border-primary ps-2 mb-2">
+                <div class="fw-semibold small">${esc(e.degree)}${e.fieldOfStudy ? ' · ' + esc(e.fieldOfStudy) : ''}</div>
+                <div class="text-muted small">${esc(e.institution)}${e.graduationYear ? ' · ' + e.graduationYear : ''}</div>
+            </div>`).join('')
+            : '<span class="text-muted small">No education entries extracted.</span>';
+
+        const certs = c.certifications || [];
+        document.getElementById('drawerCerts').innerHTML = certs.length
+            ? certs.map(cert => `<div class="border-start border-3 border-success ps-2 mb-2">
+                <div class="fw-semibold small">${esc(cert.name)}</div>
+                <div class="text-muted small">${esc(cert.issuer || 'Verified')}${cert.year ? ' · ' + cert.year : ''}</div>
+            </div>`).join('')
+            : '<span class="text-muted small">No certifications extracted.</span>';
+
+        offcanvas.show();
+    };
+
+    render();
+})();
+</script>
+}
